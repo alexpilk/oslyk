@@ -1,12 +1,14 @@
 /** @OnlyCurrentDoc */
-// Google then asks for access to this one sheet, not to all your sheets.
+// Google then asks for access to this one sheet, not to all your sheets. For the calendar it asks to see events, and to change
+// only the calendar this script makes itself.
 // Lives inside the new sheet (Extensions > Apps Script). The app sends its changes here and gets the others back.
 // You can also edit the Tasks tab by hand: change a cell, or type a name in a new row.
 const TABS = {
   Tasks: ['id', 'name', 'state', 'area', 'tag', 'project', 'must', 'later', 'week', 'day', 'time', 'repeat', 'check', 'size', 'doneAt', 'text', 'changed', 'json'],
-  Suggestions: ['id', 'item', 'state', 'kind', 'value'],
+  Suggestions: ['id', 'item', 'state', 'kind', 'value', 'note'],
   Usage: ['id', 'json'],
   Settings: ['name', 'value'],
+  Calendar: ['key', 'event', 'was'], // which event belongs to which task, and how it looked when it was last written
 };
 
 // Run once by hand. Makes the tabs and the keys.
@@ -26,6 +28,11 @@ function doPost(e) {
     // Claude's own key can only read open tasks and add suggestions.
     if (reader && q.key === reader) return answer(q.action === 'read' ? read_() : q.action === 'suggest' ? withLock_(() => suggest_(q)) : { ok: false, error: 'not allowed' });
     if (!key || q.key !== key) return answer({ ok: false, error: 'wrong key' });
+    // These wait for Google or Claude, so they must not hold up a sync.
+    if (q.action === 'calendar') return answer(calendar_(q));
+    if (q.action === 'calendars') return answer(calendars_());
+    if (q.action === 'claude') return answer(claude_(q, props));
+    if (q.action === 'ask') return answer(ask_(props));
     return answer(withLock_(() => (q.action === 'sync' ? sync_(q) : q.action === 'suggestion' ? mark_(q) : { ok: false, error: 'unknown action' })));
   } catch (err) { return answer({ ok: false, error: String(err.message || err) }); }
 }
@@ -33,19 +40,26 @@ function doPost(e) {
 function withLock_(f) { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { return f(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); } }
 
 function read_() {
-  const J = TABS.Tasks.indexOf('json'), keep = ['id', 'name', 'text', 'area', 'project', 'size', 'must', 'later', 'day', 'repeat', 'carried'];
-  const tasks = rows_(tab_('Tasks')).filter(r => r[J]).map(r => JSON.parse(r[J])).filter(t => t.state === 'open').map(t => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])));
-  return { ok: true, tasks, suggestions: rows_(tab_('Suggestions')).map(r => ({ item: r[1], state: r[2], kind: r[3], value: r[4] })), settings: rows_(tab_('Settings')) };
+  const keep = ['id', 'name', 'text', 'state', 'area', 'project', 'size', 'must', 'later', 'day', 'time', 'repeat', 'check', 'carried'], set = settings_(), today = day_(new Date());
+  // Claude sees when work meetings are, and never what they are called.
+  const calendar = hasCalendar_() ? meetings_(set, today, plus_(today, 15)).list.filter(e => !set['hide ' + e.key]).map(e => ({ day: e.day, time: e.time, end: e.end, name: codes_(set).indexOf(e.as) >= 0 || e.as === 'Work' ? 'busy' : e.name })) : [];
+  const tasks = tasks_().filter(t => t.state === 'open' || t.state === 'waiting').map(t => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])));
+  return { ok: true, today, limit: Number(set.suggestions) || 5, tasks, calendar, suggestions: rows_(tab_('Suggestions')).map(r => ({ item: r[1], state: r[2], kind: r[3], value: r[4], note: r[5] || '' })), settings: rows_(tab_('Settings')).filter(r => /^(code|area) /.test(r[0])) };
 }
 function suggest_(q) {
-  const s = tab_('Suggestions'), waiting = rows_(s).filter(r => r[2] === 'new').length, kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'add'];
-  const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value).slice(0, Math.max(0, 5 - waiting));
-  if (good.length) { const r = s.getRange(s.getLastRow() + 1, 1, good.length, 5); r.setNumberFormat('@'); r.setValues(safe_(good.map(x => [Utilities.getUuid(), String(x.item || ''), 'new', x.kind, String(x.value).slice(0, 500)]))); }
+  // Tidying up and news from outside have the same number of places each, so that one never crowds out the other. The number is 'suggestions' in Settings.
+  const s = tab_('Suggestions'), kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'when', 'add', 'news'], outside = k => k === 'add' || k === 'news', limit = Number(settings_().suggestions) || 5, free = {};
+  for (const o of [true, false]) free[o] = limit - rows_(s).filter(r => r[2] === 'new' && outside(r[3]) === o).length;
+  const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value && (x.kind === 'add' || x.item) && free[outside(x.kind)]-- > 0);
+  if (good.length) { const r = s.getRange(s.getLastRow() + 1, 1, good.length, 6); r.setNumberFormat('@'); r.setValues(safe_(good.map(x => [Utilities.getUuid(), String(x.item || ''), 'new', x.kind, String(x.value).slice(0, 500), String(x.note || '').slice(0, 300)]))); }
   return { ok: true, added: good.length };
 }
 
 const rows_ = s => (s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, s.getLastColumn()).getDisplayValues());
 const tab_ = name => SpreadsheetApp.getActive().getSheetByName(name);
+const tasks_ = () => rows_(tab_('Tasks')).map(r => r[TABS.Tasks.indexOf('json')]).filter(Boolean).map(j => JSON.parse(j));
+const settings_ = () => Object.fromEntries(rows_(tab_('Settings')).filter(r => r[0]).map(r => [r[0], r[1]]));
+const codes_ = set => Object.keys(set).filter(k => /^code /.test(k)).map(k => k.slice(5));
 
 // Each field keeps its newest value, the same rule the app uses.
 function merge_(a, b) {
@@ -64,7 +78,7 @@ const safe_ = rows => rows.map(r => r.map(v => (/^[=+']/.test(v) ? "'" + v : v))
 const write_ = (s, i, r) => { const c = s.getRange(i + 2, 1, 1, r.length); c.setNumberFormat('@'); c.setValues(safe_([r])); };
 
 // What a person changed in the sheet itself. Returns the task to store, or null when nothing changed.
-const DAY = /^(\d{4}-\d{2}-\d{2})?$/, HAND = { name: /\S/, state: /^(open|waiting|done|dropped)$/, area: /\S/, project: /^/, must: /^(yes)?$/, later: /^(yes)?$/, day: DAY, time: /^(\d{2}:\d{2})?$/, repeat: /^(weekly|monthly|yearly)?$/, check: DAY, size: /^(5|15|30|60|120|240|999)$/, doneAt: DAY };
+const DAY = /^(\d{4}-\d{2}-\d{2})?$/, HAND = { name: /\S/, state: /^(open|waiting|done|dropped)$/, area: /\S/, project: /^/, must: /^(yes)?$/, later: /^(yes)?$/, day: DAY, time: /^(\d{2}:\d{2})?$/, repeat: /^(daily|weekly|monthly|yearly)?$/, check: DAY, size: /^(5|15|30|60|120|240|999)$/, doneAt: DAY };
 function byHand_(r) {
   const get = c => String(r[TABS.Tasks.indexOf(c)] || '').trim(), old = get('json') ? JSON.parse(get('json')) : null, now = Date.now();
   if (!old && (get('id') || !get('name'))) return null;
@@ -81,6 +95,11 @@ function byHand_(r) {
 function config_(given) {
   const s = tab_('Settings'), have = rows_(s).filter(r => r[0]).map(r => [r[0], r[1]]); if (have.length || !given || !given.length) return have;
   const r = s.getRange(2, 1, given.length, 2); r.setNumberFormat('@'); r.setValues(given.map(x => [String(x[0]), String(x[1])])); return given;
+}
+
+function set_(name, value) {
+  const s = tab_('Settings'), i = rows_(s).findIndex(r => r[0] === name), r = s.getRange(i < 0 ? s.getLastRow() + 1 : i + 2, 1, 1, 2);
+  if (i < 0 && !value) return; r.setNumberFormat('@'); r.setValues(safe_([[name, value]]));
 }
 
 function sync_(q) {
@@ -101,14 +120,17 @@ function sync_(q) {
   if (fresh.length) { const r = s.getRange(s.getLastRow() + 1, 1, fresh.length, fresh[0].length); r.setNumberFormat('@'); r.setValues(safe_(fresh)); }
   const u = tab_('Usage'), ids = rows_(u).map(r => r[0]);
   (q.usage || []).forEach(x => { const i = ids.indexOf(x.id), v = [[x.id, JSON.stringify(x)]]; if (i < 0) { u.appendRow(v[0]); ids.push(x.id); } else u.getRange(i + 2, 1, 1, 2).setValues(v); });
-  return { ok: true, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: config_(q.config) };
+  const config = config_(q.config); (q.settings || []).forEach(x => /^(calendar|hide) \S|^morning$/.test(x[0]) && set_(String(x[0]).slice(0, 300), String(x[1] || '').slice(0, 200)));
+  return { ok: true, can: { calendar: hasCalendar_(), claude: !!PropertiesService.getScriptProperties().getProperty('CLAUDE_TOKEN') }, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
 }
 
-// Claude writes one plain row per suggestion: kind is name, size, must, area, split (one step per line) or same (id of the task to keep).
+// Claude writes one plain row per suggestion: kind is name, size, must, area, split (one step per line), same (id of the task to keep),
+// when (a day and time for a task), add (a new task) or news (what came in on a task that waits). The note says where it comes from.
 function suggestions_() {
   return rows_(tab_('Suggestions')).filter(r => r[0]).map(r => {
-    const [id, item, state, kind, value] = r.map(String), o = { id, item, state: state || 'new' };
-    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value;
+    const [id, item, state, kind, value, note] = r.map(String), o = { id, item, state: state || 'new' }; if (note) o.note = note;
+    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value; else if (kind === 'news') o.news = value;
+    else if (kind === 'when') { const m = value.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/); if (!m) return null; o.set = { day: m[1], time: m[2] }; }
     else if (kind === 'size') o.set = { size: Number(value) }; else if (kind === 'must') o.set = { must: value === 'yes' }; else if (kind === 'name' || kind === 'area') o.set = { [kind]: value }; else return null;
     return o;
   }).filter(Boolean);
@@ -117,4 +139,153 @@ function mark_(q) {
   const s = tab_('Suggestions'), i = rows_(s).findIndex(r => String(r[0]) === q.id); if (i < 0) return { ok: true };
   if (['new', 'accepted', 'dismissed'].indexOf(q.state) < 0) return { ok: false, error: 'bad state' };
   s.getRange(i + 2, 3).setValue(q.state); return { ok: true };
+}
+
+// --- starting Claude from the app ---
+// The token can only start this one scheduled task. It stays in the script and is never sent back to a device.
+function claude_(q, props) {
+  if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_\w+\/fire$/.test(q.url || '') || !/^sk-ant-\S{20,}$/.test(q.token || '')) return { ok: false, error: 'not a Claude address and token' };
+  props.setProperty('CLAUDE_URL', q.url); props.setProperty('CLAUDE_TOKEN', q.token); return { ok: true };
+}
+function ask_(props) {
+  const url = props.getProperty('CLAUDE_URL'), token = props.getProperty('CLAUDE_TOKEN'), last = Number(props.getProperty('CLAUDE_LAST')) || 0;
+  if (!url || !token) return { ok: false, error: 'Claude is not connected' };
+  if (Date.now() - last < 120000) return { ok: true, already: true };
+  props.setProperty('CLAUDE_LAST', String(Date.now()));
+  const r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + token, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ text: 'Started from the app.' }), muteHttpExceptions: true }), c = r.getResponseCode();
+  if (c === 200) return { ok: true };
+  props.setProperty('CLAUDE_LAST', '0');
+  return { ok: false, error: c === 401 ? 'Claude refused the token' : c === 429 ? 'too many runs this hour' : 'Claude answered ' + c };
+}
+
+// --- the calendar ---
+// Meetings are read from the calendars chosen in the app. Tasks with a time, and yearly ones, get one event each in a calendar of
+// their own, which also brings the reminders to the phone. A change on either side reaches the other.
+const OWN = 'Oslyk tasks', hasCalendar_ = () => typeof Calendar !== 'undefined';
+const zone_ = () => Session.getScriptTimeZone(), day_ = d => Utilities.formatDate(d, zone_(), 'yyyy-MM-dd'), time_ = d => Utilities.formatDate(d, zone_(), 'HH:mm');
+const utc_ = s => new Date(s + 'T00:00:00Z'), plus_ = (s, n) => new Date(utc_(s).getTime() + n * 864e5).toISOString().slice(0, 10);
+const plain_ = s => String(s || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim();
+const missing_ = e => /not found|deleted|404|410/i.test(String(e && e.message || e));
+
+function calendars_() {
+  if (!hasCalendar_()) return { ok: false, error: 'no calendar yet' };
+  const own = PropertiesService.getScriptProperties().getProperty('CALENDAR');
+  return { ok: true, calendars: (Calendar.CalendarList.list({ maxResults: 250 }).items || []).filter(c => c.id !== own).map(c => ({ id: c.id, name: c.summaryOverride || c.summary })) };
+}
+const chosen_ = set => Object.keys(set).filter(k => /^calendar /.test(k) && set[k] && set[k] !== 'off').map(k => ({ id: k.slice(9), as: set[k] }));
+
+function meetings_(set, from, to) {
+  const list = [], failed = [];
+  chosen_(set).forEach(c => {
+    let page; try {
+      do {
+        const r = Calendar.Events.list(c.id, { singleEvents: true, orderBy: 'startTime', timeMin: plus_(from, -1) + 'T00:00:00Z', timeMax: plus_(to, 1) + 'T00:00:00Z', maxResults: 250, pageToken: page }); page = r.nextPageToken;
+        (r.items || []).forEach(e => {
+          if (e.status === 'cancelled' || e.eventType === 'workingLocation' || (e.attendees || []).some(a => a.self && a.responseStatus === 'declined')) return;
+          const key = (e.recurringEventId || e.id).replace(/_R\d{8}(T\d{6})?$/, '');
+          const o = { id: e.id, key, name: e.summary || 'Busy', as: c.as };
+          if (e.start.dateTime) { const a = new Date(e.start.dateTime), b = new Date(e.end.dateTime), d = day_(a); if (d >= from && d < to) list.push(Object.assign(o, { day: d, time: time_(a), end: day_(b) === d ? time_(b) : '24:00' })); }
+          else for (let d = e.start.date < from ? from : e.start.date; d < e.end.date && d < to; d = plus_(d, 1)) list.push(Object.assign({}, o, { id: e.id + d, day: d, time: '', end: '' }));
+        });
+      } while (page);
+    } catch (err) { failed.push(c.id); }
+  });
+  return { list, failed };
+}
+
+function calendar_(q) {
+  if (!hasCalendar_()) return { ok: true, off: true };
+  const today = day_(new Date()), m = meetings_(settings_(), today, plus_(today, 15));
+  return { ok: true, events: m.list, failed: m.failed.length, changed: withLock_(() => mirror_(m.list, today, /^https:\/\//.test(q.app || '') ? q.app : '')) };
+}
+
+// The next times of a repeat, so that reminders keep coming when the app stays closed for a while.
+const AHEAD = { daily: 7, weekly: 4, monthly: 2 };
+function later_(d, repeat, n) {
+  if (repeat !== 'monthly') return plus_(d, n * (repeat === 'daily' ? 1 : 7));
+  const a = utc_(d), last = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + n + 1, 0)); last.setUTCDate(Math.min(a.getUTCDate(), last.getUTCDate())); return last.toISOString().slice(0, 10);
+}
+const sig_ = w => [w.day, w.time, w.name, w.mins].join('|');
+function body_(w, key, app) {
+  const at = (d, t) => ({ dateTime: d + 'T' + t + ':00', timeZone: zone_(), date: null });
+  const end = new Date(new Date(w.day + 'T' + (w.time || '00:00') + ':00Z').getTime() + w.mins * 6e4).toISOString();
+  return { summary: w.name, description: app ? 'From your task list: ' + app : 'From your task list', visibility: 'private', extendedProperties: { private: { oslyk: key } },
+    start: w.time ? at(w.day, w.time) : { date: w.day, dateTime: null, timeZone: null }, end: w.time ? at(end.slice(0, 10), end.slice(11, 16)) : { date: plus_(w.day, 1), dateTime: null, timeZone: null },
+    // A yearly task without a time announces itself the evening before, at six.
+    reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: w.time ? (w.meeting ? 10 : 0) : 360 }] } };
+}
+const seen_ = e => ({ day: e.start.dateTime ? day_(new Date(e.start.dateTime)) : e.start.date, time: e.start.dateTime ? time_(new Date(e.start.dateTime)) : '', name: e.summary || '' });
+
+function ownCalendar_(props) {
+  const id = props.getProperty('CALENDAR');
+  if (id) try { Calendar.Events.list(id, { maxResults: 1 }); return { id }; } catch (e) { if (!missing_(e)) throw e; }
+  const made = Calendar.Calendars.insert({ summary: OWN, timeZone: zone_() }).id; props.setProperty('CALENDAR', made); return { id: made, fresh: true };
+}
+
+function mirror_(meets, today, app) {
+  const book = SpreadsheetApp.getActive(), tab = tab_('Calendar') || book.insertSheet('Calendar'), props = PropertiesService.getScriptProperties(), set = settings_(), own = ownCalendar_(props);
+  if (!tab.getLastRow()) tab.getRange(1, 1, 1, 3).setValues([TABS.Calendar]);
+  const old = own.fresh ? [] : rows_(tab).filter(r => r[0]), had = rows_(tab).length, link = new Map(old.map(r => [r[0], { event: r[1], was: r[2] }])), keep = new Map();
+  const ts = tab_('Tasks'), rows = rows_(ts), J = TABS.Tasks.indexOf('json'), N = TABS.Tasks.indexOf('changed'), items = new Map(); let n = rows.reduce((m, r) => Math.max(m, Number(r[N]) || 0), 0), changed = 0;
+  rows.forEach((r, i) => { if (r[J]) { const it = JSON.parse(r[J]); items.set(it.id, { it, i }); } });
+  const put = (id, patch) => { const x = items.get(id), t = Object.assign({}, x.it.t), now = Date.now(); Object.keys(patch).forEach(k => (t[k] = Math.max(now, (t[k] || 0) + 1, (x.it.created || 0) + 1))); x.it = Object.assign({}, x.it, patch, { t }); write_(ts, x.i, row_(x.it, ++n)); changed++; };
+
+  const found = new Map(); let page; const from = [today].concat(old.map(r => r[2].slice(0, 10)).filter(d => DAY.test(d) && d)).sort()[0];
+  do { const r = Calendar.Events.list(own.id, { timeMin: plus_(from, -1) + 'T00:00:00Z', maxResults: 2500, pageToken: page }); page = r.nextPageToken; (r.items || []).forEach(e => found.set(e.id, e)); } while (page);
+  const event = id => { if (found.has(id)) return found.get(id); try { const e = Calendar.Events.get(own.id, id); return e.status === 'cancelled' ? null : e; } catch (e) { if (missing_(e)) return null; throw e; } };
+  const remove = id => { try { Calendar.Events.remove(own.id, id); } catch (e) { if (!missing_(e)) throw e; } };
+
+  // A yearly event you already have in one of your calendars is followed instead of copied. Looked up once a day.
+  const linked = it => {
+    const key = it.id + '#link', l = link.get(key); link.delete(key); if (l && l.was === today) { keep.set(key, l); return !!l.event; }
+    const start = plus_(it.day, -60) > today ? plus_(it.day, -60) : today; let hit = null, sure = true;
+    chosen_(set).forEach(c => { if (hit) return; try { const e = (Calendar.Events.list(c.id, { q: it.name, singleEvents: true, orderBy: 'startTime', timeMin: start + 'T00:00:00Z', timeMax: plus_(start, 400) + 'T00:00:00Z', maxResults: 10 }).items || []).find(e => plain_(e.summary) === plain_(it.name)); if (e) hit = { c: c.id, e }; } catch (err) { sure = false; } });
+    if (!hit && !sure && l) { keep.set(key, l); return !!l.event; }
+    keep.set(key, { event: hit ? hit.c : '', was: today }); if (hit) { const s = seen_(hit.e); if (s.day !== it.day || s.time !== (it.time || '')) put(it.id, { day: s.day, time: s.time }); } return !!hit;
+  };
+  // What an open task should look like in the calendar, or null.
+  const wish = it => {
+    if (it.state !== 'open' || it.later || !it.day || !(it.time || it.repeat === 'yearly')) return null;
+    const t = it.t || {}; if (it.nocal && (t.nocal || 0) >= Math.max(t.day || 0, t.time || 0)) return null; // its event was deleted, and it has no new time since
+    if (it.meeting && meets.some(m => m.day === it.day && m.time === it.time && (it.tag ? m.as === it.tag : plain_(m.name) === plain_(it.name)))) return null;
+    return { day: it.day, time: it.time || '', name: it.area === 'Work' ? 'Work task' : it.name, mins: it.size === 999 ? 120 : Number(it.size) || 30, meeting: !!it.meeting };
+  };
+  const write = (key, w, l) => { if (!l) l = { event: Calendar.Events.insert(body_(w, key, app), own.id).id }; else if (l.was !== sig_(w)) Calendar.Events.patch(body_(w, key, app), own.id, l.event); keep.set(key, { event: l.event, was: sig_(w) }); found.delete(l.event); };
+
+  [...items.keys()].forEach(id => {
+    let it = items.get(id).it, w = wish(it), l = link.get(id); if (w && it.repeat === 'yearly' && linked(it)) w = null; it = items.get(id).it;
+    if (l) {
+      link.delete(id); const e = event(l.event);
+      if (!e) { l = null; if (w) { put(id, { nocal: true, gone: today }); w = null; } } // deleted in the calendar: the app asks what to do with the task
+      else if (!w) { if (it.state === 'done') { if (!it.meeting) Calendar.Events.patch({ summary: '✓ ' + (e.summary || ''), reminders: { useDefault: false, overrides: [] }, extendedProperties: { private: { oslyk: 'done' } } }, own.id, l.event); } else remove(l.event); found.delete(l.event); }
+      else {
+        const s = seen_(e), p = l.was.split('|'), was = { day: p[0], time: p[1], name: p.slice(2, -1).join('|') }, moved = s.day !== was.day || s.time !== was.time, named = it.area !== 'Work' && s.name && s.name !== was.name;
+        const mine = w.day !== was.day || w.time !== was.time || w.name !== was.name, t = it.t || {}, newer = !mine || new Date(e.updated).getTime() > Math.max(t.day || 0, t.time || 0, t.name || 0);
+        if ((moved || named) && newer) { put(id, Object.assign({}, moved ? { day: s.day, time: s.time } : {}, named ? { name: s.name } : {})); it = items.get(id).it; w = wish(it); if (w) { l = { event: l.event, was: sig_(Object.assign({}, w, { mins: p[p.length - 1] })) }; } else { remove(l.event); found.delete(l.event); } }
+        else if (moved || named) l = { event: l.event, was: '' };
+      }
+    }
+    if (!w) return; write(id, w, l);
+    for (let k = 1; k < (it.time ? AHEAD[it.repeat] || 1 : 1); k++) {
+      const d = later_(it.day, it.repeat, k), key = id + '@' + d, c = link.get(key); link.delete(key);
+      if (c && (c.was === 'gone' || !event(c.event))) keep.set(key, { event: c.event, was: 'gone' }); else write(key, Object.assign({}, w, { day: d }), c);
+    }
+  });
+
+  // One entry every morning that opens the app. Deleting it in the calendar turns it off.
+  const m = link.get('morning'), at = set.morning === undefined || set.morning === '' ? '08:00' : set.morning, on = /^\d{2}:\d{2}$/.test(at); link.delete('morning');
+  const e = m && event(m.event), w = { day: today, time: at, name: 'What’s on today?', mins: 15 };
+  if (m && !e) set_('morning', 'off'); else if (m && !on) { remove(m.event); found.delete(m.event); }
+  else if (on) {
+    const now = e && seen_(e).time, was = m && m.was.split('|')[1]; if (e && now && now !== was && at === was) { set_('morning', now); w.time = now; }
+    const b = Object.assign(body_(w, 'morning', app), { recurrence: ['RRULE:FREQ=DAILY'], transparency: 'transparent' });
+    if (!m) keep.set('morning', { event: Calendar.Events.insert(b, own.id).id, was: sig_(w) });
+    else { if (w.time !== was && w.time !== now) Calendar.Events.patch(b, own.id, m.event); keep.set('morning', { event: m.event, was: m.was.slice(0, 11) + sig_(w).slice(11) }); found.delete(m.event); }
+  }
+
+  link.forEach((l, key) => { if (!/#link$/.test(key) && l.event && l.was !== 'gone') { remove(l.event); found.delete(l.event); } }); // no longer wanted
+  found.forEach(e => { const k = e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.oslyk; if (k && k !== 'done' && ![...keep.values()].some(x => x.event === e.id)) remove(e.id); }); // left over from a run that was cut off
+  const out = [...keep].map(([k, l]) => [k, l.event, l.was]); while (out.length < had) out.push(['', '', '']);
+  if (out.length) { const r = tab.getRange(2, 1, out.length, 3); r.setNumberFormat('@'); r.setValues(safe_(out)); }
+  return changed;
 }

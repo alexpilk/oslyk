@@ -51,6 +51,10 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .cat{min-height:38px;padding:0 12px;font-size:14px;border-radius:10px;background:light-dark(oklch(94% calc(.045*var(--k)) var(--h)),oklch(33% calc(.045*var(--k)) var(--h)));color:light-dark(oklch(38% calc(.1*var(--k)) var(--h)),oklch(90% calc(.06*var(--k)) var(--h)))}
 .cat.guess{font-weight:600;box-shadow:inset 0 0 0 2px currentColor}
 
+.name small,.line small{display:block;font-size:13px;color:var(--dim);font-weight:350}.line small a{color:inherit;margin-left:4px}
+.event .name{padding-left:33px}.event .emo{opacity:.75}.event .act{min-height:38px;font-size:14px;margin:4px 0 4px 8px}
+.about{display:flex;align-items:center;gap:8px}.tune{margin-left:auto;display:flex;align-items:center;white-space:nowrap}.tune b{font-weight:500;min-width:74px;text-align:center}.tune button{width:44px;height:40px;font-size:20px;background:var(--fill)}.tune button:disabled{opacity:.35}
+
 /* the dump */
 .now{background:var(--y);color:var(--yi);padding:4px 20px 14px;--dim:var(--yd);--tick:var(--yi);--fill:light-dark(#ffe08a,#4a535e)}
 .now .edit,.now .card{--dim:light-dark(#5f6b77,#a5b0bb);--fill:light-dark(#ebeef1,#303943);--tick:light-dark(#8794a0,#7a8794);color:var(--ink)}
@@ -87,6 +91,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .rank{flex:none;width:34px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:.6}.rank:hover,.rank:focus-visible{opacity:1}.rank svg{width:18px;height:18px}.rank[aria-pressed=true]{opacity:1;color:light-dark(oklch(40% calc(.13*var(--k)) var(--h)),oklch(87% calc(.09*var(--k)) var(--h)))}.rank[aria-pressed=true] svg{stroke-width:3}
 .meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}.rank+.pickme{margin-left:3px}
 h3{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
+.project{margin-top:6px}.project .n{font-weight:350}.ask{display:block;margin:4px 0 0;min-height:44px}p.ask{min-height:0;padding:10px 0}
 .first{margin:0 -8px 6px;padding:8px 8px 2px;border-radius:12px;background:light-dark(oklch(89.5% calc(.075*var(--k)) var(--h)),oklch(37% calc(.06*var(--k)) var(--h)))}.first .name{font-weight:500}
 .buried{border-top:1px solid light-dark(oklch(88% calc(.04*var(--k)) var(--h)),oklch(38% calc(.04*var(--k)) var(--h)));margin-top:6px;padding-top:8px}.buried .row:not(.edit,:hover,:focus-within){opacity:.5}.buried .row{min-height:38px}
 
@@ -120,6 +125,8 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 dialog label{display:block;font-size:13px;color:var(--dim);margin-top:12px}
 dialog input,dialog select,dialog textarea{width:100%;min-height:46px;border:0;border-radius:12px;padding:8px 12px;background-color:var(--fill);margin-top:4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.step{display:flex;align-items:center;margin-top:4px;background:var(--fill);border-radius:12px}.step button{width:44px;height:46px;font-size:22px}.step span{flex:1;text-align:center;white-space:nowrap}
+dialog .check{display:flex;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:18px}dialog .check input{width:22px;min-height:22px;margin:0;flex:none}
+dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:6px}.cal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .steps{padding-left:22px;margin:0}.steps li{margin:10px 0}
 
 @media(max-width:639px){.area .meta{display:none}}
