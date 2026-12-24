@@ -1,0 +1,175 @@
+// Pure logic: dates, reading typed text, merging edits. No DOM, so it can be tested in Node.
+(function (root) {
+  const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const SIZES = [5, 15, 30, 60, 120, 240, 999];
+  const SIZE_LABEL = { 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour', 120: '2 hours', 240: 'half a day', 999: 'big' };
+  const TAGS = {}; // work codes, such as one letter pair and the sign shown for it; filled by configure()
+  const AREAS = ['Work', 'Home', 'Errands', 'Money', 'Health', 'Music', 'Video & posts', 'Fun', 'Other'];
+
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const date = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const addDays = (s, n) => { const d = date(s); d.setDate(d.getDate() + n); return iso(d); };
+  const monday = s => addDays(s, -((date(s).getDay() + 6) % 7));
+  const nextWeekday = (today, i) => addDays(today, (i - date(today).getDay() + 7) % 7);
+  const nextMonthDay = (today, m, d) => {
+    const y = date(today).getFullYear(), s = iso(new Date(y, m, d, 12));
+    return s < today ? iso(new Date(y + 1, m, d, 12)) : s;
+  };
+
+  const RULES = [
+    ['Money', /\btax|invoice|transfer|invest|\bbank|refund|insurance/i],
+    ['Health', /doctor|dentist|glasses|rehab|blood test/i],
+    ['Errands', /^(send|buy|get|return|sell|order|pick up)\b|returns/i],
+    ['Music', /\balbum\b|\bbass\b|drums?\b|\bmix(ing)?\b|guitar|synth|piano|\bsong/i],
+    ['Video & posts', /\bfilms?\b|video|photo|\bposts?\b|\bstory\b/i],
+    ['Home', /clean|kitchen|\btable\b|\bdoor|unpack|\bdesk\b|install|laundry|meal|cook|fridge|office|hang /i],
+  ];
+  // Own words and codes: rows of [name, value], e.g. ['code ab', '🔵'] or ['area Garden', 'lawn, hedge'].
+  let own = [];
+  function configure(rows) {
+    for (const k in TAGS) delete TAGS[k]; own = [];
+    for (const [n, v] of rows || []) {
+      let m = String(n).match(/^code (\w{1,6})$/i); if (m && v) { TAGS[m[1].toLowerCase()] = String(v); continue; }
+      m = String(n).match(/^area (.+)$/i); const w = String(v).split(',').map(x => x.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean); if (m && w.length) own.push([m[1].trim(), new RegExp('(?<![\\p{L}])(' + w.join('|') + ')', 'iu')]);
+    }
+  }
+  const codeStart = () => new RegExp('^(' + (Object.keys(TAGS).join('|') || '(?!)') + ')\\b\\s*[:\\-]?\\s*', 'i');
+  const words = s => (s.toLowerCase().match(/\p{L}{3,}/gu) || []);
+
+  // Every filed task teaches the guesses. Areas the person chose themselves count three times.
+  function learn(items) {
+    const m = new Map();
+    for (const it of items) {
+      if (!it.area || it.area === 'Other' || it.tag) continue;
+      const w = it.t && it.t.area > (it.created || 0) ? 3 : 1;
+      for (const x of new Set(words(it.text))) {
+        const c = m.get(x) || {}; c[it.area] = (c[it.area] || 0) + w; m.set(x, c);
+      }
+    }
+    return m;
+  }
+  function guessArea(text, model) {
+    const score = {};
+    for (const x of new Set(words(text))) {
+      const c = model && model.get(x); if (!c) continue;
+      const total = Object.values(c).reduce((a, b) => a + b, 0);
+      for (const a in c) if (c[a] >= 2 && c[a] / total >= 0.6) score[a] = (score[a] || 0) + c[a];
+    }
+    const learned = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
+    if (learned && learned[1] >= 3) return learned[0];
+    const r = [...own, ...RULES].find(([, re]) => re.test(text));
+    return r ? r[0] : learned ? learned[0] : 'Other';
+  }
+  function guessSize(text) {
+    if (/\b(project|album|cleanup|clean up|renovat|research|migrat)/i.test(text)) return 240;
+    if (/\b(clean|unpack|cook|write|review|meal prep|finish|install|figure)\b/i.test(text)) return 60;
+    if (/\b(ask|call|check|send|pay|book|email|reply|transfer|invoice|przelew)/i.test(text)) return 15;
+    return 30;
+  }
+
+  // One typed line -> the fields of a task.
+  function parse(raw, today, model) {
+    const text = raw.replace(/^\s*(?:[*•]|-(?!-)|\[[ x]?\])\s*/i, '').trim();
+    const o = { text, name: '', area: '', tag: '', later: false, must: false, state: 'open', day: '', time: '', repeat: '', project: '', check: '', meeting: false };
+    let s = text;
+    const cut = re => { const m = s.match(re); if (m) s = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); return m; };
+
+    let m = cut(codeStart());
+    if (m && s) { o.tag = m[1].toLowerCase(); o.area = 'Work'; } else if (m) s = text;
+    if (cut(/!+\s*$/)) o.must = true;
+    if (cut(/\s+-*\s*(wait|waiting|czekam)\s*$/i)) { o.state = 'waiting'; o.check = addDays(today, 7); }
+    if (cut(/\s+-*\s*(later|someday|kiedyś)\s*$/i)) o.later = true;
+
+    const WD = '(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|rsday|urday)?';
+    const TM = '(?:\\s+(?:at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?(?![\\d\\p{L}.]))?';
+    const clock = (h, mi, ap) => {
+      if (h == null) return ''; h = +h;
+      if (ap && /pm/i.test(ap) && h < 12) h += 12; if (ap && /am/i.test(ap) && h === 12) h = 0;
+      return h < 24 && +(mi || 0) < 60 ? `${pad(h)}:${mi || '00'}` : '';
+    };
+    if ((m = cut(new RegExp(`\\bevery\\s+${WD}\\b${TM}`, 'iu')))) {
+      o.repeat = 'weekly'; o.day = nextWeekday(today, DAYS.indexOf(m[1].toLowerCase())); o.time = clock(m[2], m[3], m[4]);
+    } else if ((m = cut(new RegExp(`\\bevery\\s+(${MONTHS.join('|')})[a-z]*(?:\\s+(\\d{1,2}))?\\b`, 'i')))) {
+      o.repeat = 'yearly'; o.day = nextMonthDay(today, MONTHS.indexOf(m[1].toLowerCase()), +(m[2] || 1));
+    } else if ((m = cut(/\bevery\s+(week|month|year)\b|\b(weekly|monthly|yearly)\b/i))) {
+      o.repeat = (m[1] ? m[1] + 'ly' : m[2]).toLowerCase();
+    } else if (/\bannual\b/i.test(s)) o.repeat = 'yearly';
+    if (!o.day) {
+      const wd = new RegExp(`\\b(?:on\\s+)?${WD}\\b${TM}`, 'iu'), w = s.match(wd);
+      // "sun" and "sat" are also ordinary words, so they count only at the end or with a time.
+      if (w && (w[2] || !/^(on\s+)?(sun|sat)$/i.test(w[0].trim()) || w.index + w[0].length === s.length) && (m = cut(wd))) {
+        o.day = nextWeekday(today, DAYS.indexOf(m[1].toLowerCase())); o.time = clock(m[2], m[3], m[4]);
+      } else if ((m = cut(new RegExp(`\\b(today|tonight|tomorrow|dziś|dzisiaj|jutro)(?!\\p{L})${TM}`, 'iu')))) {
+        o.day = /tom|jut/i.test(m[1]) ? addDays(today, 1) : today; o.time = clock(m[2], m[3], m[4]);
+      } else if ((m = cut(new RegExp(`\\b(?:on\\s+|by\\s+)?(\\d{1,2})\\s+(${MONTHS.join('|')})[a-z]*\\b${TM}`, 'iu')))) {
+        if (+m[1] >= 1 && +m[1] <= 31) { o.day = nextMonthDay(today, MONTHS.indexOf(m[2].toLowerCase()), +m[1]); o.time = clock(m[3], m[4], m[5]); }
+      }
+    }
+    if (o.day && !o.time && (m = cut(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i))) o.time = clock(m[1], m[2], m[3]);
+    if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
+    o.name = s || text;
+    o.meeting = !!o.time && /\b(standup|stand-up|sync|meeting|meet|1:1|retro|planning|demo|call with)\b/i.test(o.name);
+    if (!o.area) o.area = guessArea(o.project ? o.project + ' ' + o.name : o.name, model);
+    o.size = o.meeting ? 30 : guessSize(text);
+    return o;
+  }
+
+  // A pasted note -> tasks. Headings such as "follow-up:" apply to the lines below them.
+  function parseNote(raw, today, model) {
+    const out = []; let head = null;
+    for (const line of raw.split(/\r?\n/)) {
+      const l = line.replace(/^\s*[*•]\s*/, '').trim();
+      if (!l) continue;
+      if (/^[-–—_=\s]+$/.test(l)) { head = null; continue; }
+      if (/^[^:]{2,30}:$/.test(l)) { head = /follow|wait|czek/i.test(l) ? 'wait' : /non.?neg|must|urgent/i.test(l) ? 'must' : /later|someday/i.test(l) ? 'later' : null; continue; }
+      const o = parse(line, today, model);
+      if (head === 'wait' && o.state === 'open') { o.state = 'waiting'; o.check = addDays(today, 7); }
+      if (head === 'must') o.must = true;
+      if (head === 'later') o.later = true;
+      out.push(o);
+    }
+    return out;
+  }
+
+  const same = s => s.toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim();
+
+  // Two versions of one task: each field keeps its newest value, so edits to different fields both survive.
+  function merge(a, b) {
+    if (!a) return b; if (!b) return a;
+    const o = { ...a, t: { ...a.t } };
+    for (const k of Object.keys(b)) {
+      if (k === 't' || k === 'id') continue;
+      const ta = (a.t && a.t[k]) || a.created || 0, tb = (b.t && b.t[k]) || b.created || 0;
+      if (!(k in a) || tb > ta) { o[k] = b[k]; if (b.t && b.t[k]) o.t[k] = b.t[k]; }
+    }
+    return o;
+  }
+
+  function nextDue(it, today) {
+    let d = it.day || today;
+    do {
+      if (it.repeat === 'weekly') d = addDays(d, 7);
+      else { const x = date(d), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + (it.repeat === 'yearly' ? 12 : 1));
+        x.setDate(Math.min(day, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); d = iso(x); }
+    } while (d <= today);
+    return d;
+  }
+  // Repeats stay hidden until their time: yearly ones show four weeks ahead, others in their own week.
+  const visible = (it, today) => !it.later && (!it.day || it.day <= addDays(monday(today), 6) || (it.repeat === 'yearly' && it.day <= addDays(today, 28)));
+
+  // What changes when days and weeks pass. Returns the fields to set, or null.
+  function roll(it, today) {
+    if (it.state !== 'open' || it.later) return null;
+    const wk = monday(today), p = {};
+    if (it.meeting) { if (it.day && it.day < wk) { if (it.repeat) p.day = nextDue({ ...it }, addDays(wk, -1)); else p.state = 'done'; } return Object.keys(p).length ? p : null; }
+    if (it.repeat === 'weekly' && it.day && it.day < wk) return { day: nextDue(it, addDays(wk, -1)), missed: (it.missed || 0) + 1 };
+    if (it.day && it.day < today && !it.repeat) { p.day = ''; p.time = ''; }
+    if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.fresh = false; p.carried = (it.carried || 0) + 1; }
+    return Object.keys(p).length ? p : null;
+  }
+
+  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, same, merge, nextDue, visible, roll };
+  if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
+})(this);

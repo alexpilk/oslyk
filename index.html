@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Week</title>
+<meta name="claude:search" content="A personal weekly task list app. One box takes quick typed tasks or a pasted note, and tasks sit in one list for the week with must-do items on top, a row of days, and a screen showing everything by area. Similar to a to-do list or planner.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10191c" media="(prefers-color-scheme: dark)">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title">This week</h1>
+  <nav aria-label="Screens"><button id="tab-week" aria-current="page">Week</button><button id="tab-all">Everything</button></nav>
+  <button id="hide" class="icon" aria-pressed="false">Hide work</button>
+  <button id="more" class="icon" aria-label="More">•••</button>
+</header>
+<main id="main"></main>
+<form id="add" autocomplete="off">
+  <div id="match"></div>
+  <div id="guess" aria-live="polite"></div>
+  <div class="box">
+    <textarea id="input" rows="1" placeholder="Type anything, or paste a list" aria-label="Add tasks" enterkeyhint="done" autocapitalize="off"></textarea>
+    <button id="go">Add</button>
+  </div>
+</form>
+<div id="toast" role="status"></div>
+<dialog id="dlg"></dialog>
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

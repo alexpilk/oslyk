@@ -1,0 +1,120 @@
+/** @OnlyCurrentDoc */
+// Google then asks for access to this one sheet, not to all your sheets.
+// Lives inside the new sheet (Extensions > Apps Script). The app sends its changes here and gets the others back.
+// You can also edit the Tasks tab by hand: change a cell, or type a name in a new row.
+const TABS = {
+  Tasks: ['id', 'name', 'state', 'area', 'tag', 'project', 'must', 'later', 'week', 'day', 'time', 'repeat', 'check', 'size', 'doneAt', 'text', 'changed', 'json'],
+  Suggestions: ['id', 'item', 'state', 'kind', 'value'],
+  Usage: ['id', 'json'],
+  Settings: ['name', 'value'],
+};
+
+// Run once by hand. Makes the tabs and the keys.
+function setup() {
+  const book = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
+  for (const name in TABS) { const s = book.getSheetByName(name) || book.insertSheet(name); if (!s.getLastRow()) { s.getRange(1, 1, s.getMaxRows(), TABS[name].length).setNumberFormat('@'); s.getRange(1, 1, 1, TABS[name].length).setValues([TABS[name]]); s.setFrozenRows(1); } }
+  for (const k of ['APP_KEY', 'READER_KEY']) if (!props.getProperty(k)) props.setProperty(k, Utilities.getUuid() + Utilities.getUuid());
+  if (!book.getSheetByName('Connect')) book.insertSheet('Connect').getRange(1, 1, 4, 2).setValues([['Paste the web app address here', ''], ['Secret key', props.getProperty('APP_KEY')], ['Code for the app', '=IF(B1="","Paste the address above first",TRIM(B1)&"#"&B2)'], ['Keep this tab to yourself', 'Anyone with the code can read and change these tasks']]);
+}
+
+function doGet() { return ContentService.createTextOutput('The script is running. Paste this address into the Connect tab.'); }
+
+function doPost(e) {
+  const answer = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  try {
+    const q = JSON.parse(e.postData.contents), props = PropertiesService.getScriptProperties(), key = props.getProperty('APP_KEY'), reader = props.getProperty('READER_KEY');
+    // Claude's own key can only read open tasks and add suggestions.
+    if (reader && q.key === reader) return answer(q.action === 'read' ? read_() : q.action === 'suggest' ? withLock_(() => suggest_(q)) : { ok: false, error: 'not allowed' });
+    if (!key || q.key !== key) return answer({ ok: false, error: 'wrong key' });
+    return answer(withLock_(() => (q.action === 'sync' ? sync_(q) : q.action === 'suggestion' ? mark_(q) : { ok: false, error: 'unknown action' })));
+  } catch (err) { return answer({ ok: false, error: String(err.message || err) }); }
+}
+
+function withLock_(f) { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { return f(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); } }
+
+function read_() {
+  const J = TABS.Tasks.indexOf('json'), keep = ['id', 'name', 'text', 'area', 'project', 'size', 'must', 'later', 'day', 'repeat', 'carried'];
+  const tasks = rows_(tab_('Tasks')).filter(r => r[J]).map(r => JSON.parse(r[J])).filter(t => t.state === 'open').map(t => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])));
+  return { ok: true, tasks, suggestions: rows_(tab_('Suggestions')).map(r => ({ item: r[1], state: r[2], kind: r[3], value: r[4] })), settings: rows_(tab_('Settings')) };
+}
+function suggest_(q) {
+  const s = tab_('Suggestions'), waiting = rows_(s).filter(r => r[2] === 'new').length, kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'add'];
+  const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value).slice(0, Math.max(0, 5 - waiting));
+  if (good.length) { const r = s.getRange(s.getLastRow() + 1, 1, good.length, 5); r.setNumberFormat('@'); r.setValues(safe_(good.map(x => [Utilities.getUuid(), String(x.item || ''), 'new', x.kind, String(x.value).slice(0, 500)]))); }
+  return { ok: true, added: good.length };
+}
+
+const rows_ = s => (s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, s.getLastColumn()).getDisplayValues());
+const tab_ = name => SpreadsheetApp.getActive().getSheetByName(name);
+
+// Each field keeps its newest value, the same rule the app uses.
+function merge_(a, b) {
+  const o = Object.assign({}, a, { t: Object.assign({}, a.t) });
+  Object.keys(b).forEach(k => {
+    if (k === 't' || k === 'id') return;
+    const ta = (a.t && a.t[k]) || a.created || 0, tb = (b.t && b.t[k]) || b.created || 0;
+    if (!(k in a) || tb > ta) { o[k] = b[k]; if (b.t && b.t[k]) o.t[k] = b.t[k]; }
+  });
+  return o;
+}
+const row_ = (it, n) => TABS.Tasks.map(c => (c === 'json' ? JSON.stringify(it) : c === 'changed' ? String(n) : it[c] === true ? 'yes' : it[c] === false || it[c] == null ? '' : String(it[c])));
+
+// Text that starts like a formula must stay text.
+const safe_ = rows => rows.map(r => r.map(v => (/^[=+']/.test(v) ? "'" + v : v)));
+const write_ = (s, i, r) => { const c = s.getRange(i + 2, 1, 1, r.length); c.setNumberFormat('@'); c.setValues(safe_([r])); };
+
+// What a person changed in the sheet itself. Returns the task to store, or null when nothing changed.
+const DAY = /^(\d{4}-\d{2}-\d{2})?$/, HAND = { name: /\S/, state: /^(open|waiting|done|dropped)$/, area: /\S/, project: /^/, must: /^(yes)?$/, later: /^(yes)?$/, day: DAY, time: /^(\d{2}:\d{2})?$/, repeat: /^(weekly|monthly|yearly)?$/, check: DAY, size: /^(5|15|30|60|120|240|999)$/, doneAt: DAY };
+function byHand_(r) {
+  const get = c => String(r[TABS.Tasks.indexOf(c)] || '').trim(), old = get('json') ? JSON.parse(get('json')) : null, now = Date.now();
+  if (!old && (get('id') || !get('name'))) return null;
+  const it = old || { id: 'h' + Utilities.getUuid().slice(0, 8), created: now, text: get('name'), name: get('name'), area: 'Other', size: 30, state: 'open', later: false, must: false, fresh: true, src: 'sheet', t: {} };
+  const was = row_(it, 0); let changed = !old;
+  Object.keys(HAND).forEach(c => {
+    const v = get(c); if (v === String(was[TABS.Tasks.indexOf(c)]).trim() || (!old && !v)) return;
+    changed = true; if (!HAND[c].test(v)) return; // a value the app can't use is put back
+    it[c] = c === 'must' || c === 'later' ? v === 'yes' : c === 'size' ? Number(v) : v; it.t = Object.assign({}, it.t); it.t[c] = Math.max(now, (it.t[c] || 0) + 1, (it.created || 0) + 1);
+  });
+  return changed ? it : null;
+}
+
+function config_(given) {
+  const s = tab_('Settings'), have = rows_(s).filter(r => r[0]).map(r => [r[0], r[1]]); if (have.length || !given || !given.length) return have;
+  const r = s.getRange(2, 1, given.length, 2); r.setNumberFormat('@'); r.setValues(given.map(x => [String(x[0]), String(x[1])])); return given;
+}
+
+function sync_(q) {
+  const s = tab_('Tasks'), J = TABS.Tasks.indexOf('json'), N = TABS.Tasks.indexOf('changed'), rows = rows_(s), at = {}, fresh = [];
+  let n = rows.reduce((m, r) => Math.max(m, Number(r[N]) || 0), 0);
+  rows.forEach((r, i) => {
+    const it = byHand_(r); if (it) { rows[i] = row_(it, ++n); write_(s, i, rows[i]); }
+    if (rows[i][0]) at[rows[i][0]] = i;
+  });
+  (q.items || []).forEach(it => {
+    if (!it || !it.id) return;
+    const i = at[it.id];
+    if (i === undefined) { at[it.id] = rows.length; const r = row_(it, ++n); rows.push(r); fresh.push(r); return; }
+    const old = JSON.parse(rows[i][J]), m = merge_(old, it); if (JSON.stringify(m) === JSON.stringify(old)) return;
+    rows[i] = row_(m, ++n); const have = rows.length - fresh.length;
+    if (i < have) write_(s, i, rows[i]); else fresh[i - have] = rows[i];
+  });
+  if (fresh.length) { const r = s.getRange(s.getLastRow() + 1, 1, fresh.length, fresh[0].length); r.setNumberFormat('@'); r.setValues(safe_(fresh)); }
+  const u = tab_('Usage'), ids = rows_(u).map(r => r[0]);
+  (q.usage || []).forEach(x => { const i = ids.indexOf(x.id), v = [[x.id, JSON.stringify(x)]]; if (i < 0) { u.appendRow(v[0]); ids.push(x.id); } else u.getRange(i + 2, 1, 1, 2).setValues(v); });
+  return { ok: true, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: config_(q.config) };
+}
+
+// Claude writes one plain row per suggestion: kind is name, size, must, area, split (one step per line) or same (id of the task to keep).
+function suggestions_() {
+  return rows_(tab_('Suggestions')).filter(r => r[0]).map(r => {
+    const [id, item, state, kind, value] = r.map(String), o = { id, item, state: state || 'new' };
+    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value;
+    else if (kind === 'size') o.set = { size: Number(value) }; else if (kind === 'must') o.set = { must: value === 'yes' }; else if (kind === 'name' || kind === 'area') o.set = { [kind]: value }; else return null;
+    return o;
+  }).filter(Boolean);
+}
+function mark_(q) {
+  const s = tab_('Suggestions'), i = rows_(s).findIndex(r => String(r[0]) === q.id); if (i < 0) return { ok: true };
+  if (['new', 'accepted', 'dismissed'].indexOf(q.state) < 0) return { ok: false, error: 'bad state' };
+  s.getRange(i + 2, 3).setValue(q.state); return { ok: true };
+}
