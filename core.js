@@ -166,7 +166,7 @@
     if (it.meeting) { if (it.day && it.day < wk) { if (it.repeat) p.day = nextDue({ ...it }, addDays(wk, -1)); else p.state = 'done'; } return Object.keys(p).length ? p : null; }
     if (it.repeat === 'weekly' && it.day && it.day < wk) return { day: nextDue(it, addDays(wk, -1)), missed: (it.missed || 0) + 1 };
     if (it.day && it.day < today && !it.repeat) { p.day = ''; p.time = ''; }
-    if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.fresh = false; p.carried = (it.carried || 0) + 1; }
+    if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.carried = (it.carried || 0) + 1; }
     return Object.keys(p).length ? p : null;
   }
 
