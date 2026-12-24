@@ -61,7 +61,7 @@ function takeOne(it, extra) {
 }
 const series = it => !!it.repeat && !!it.day && it.state === 'open';
 function finish(it) {
-  if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today }); store.count('done'); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
+  if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today, day: it.day, time: it.time || '' }); store.count('done'); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
   change(it.id, { state: 'done', doneAt: today }, 'Done', 'done');
 }
 const drop = it => change(it.id, { state: 'dropped' }, `Deleted ${label(it)}`, 'dropped');
@@ -71,7 +71,14 @@ function skip(it) {
   toast(`Skipped once: ${label(it)}`, () => before && store.set(it.id, before), ['Delete all', () => { if (before) store.set(it.id, before); drop(it); }]); render();
 }
 const remove = it => (series(it) ? skip(it) : drop(it));
-const reopen = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
+// Unticking a repeat that was just finished takes the series back to that time.
+function reopen(it) {
+  const s = it.src === 'repeat' && it.day && all().find(x => x.repeat && x.state === 'open' && x.text === it.text && x.area === it.area && x.lastDone === it.doneAt);
+  if (!s) return reopenOne(it);
+  const a = store.set(it.id, { state: 'dropped', src: 'undone' }), b = store.set(s.id, { day: it.day, lastDone: '' }); store.count('reopened');
+  toast(`${label(s)} is open again`, () => { store.set(it.id, a); if (b) store.set(s.id, b); }); render();
+}
+const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
 function restore(it) {
   const state = it.doneAt ? 'done' : it.check ? 'waiting' : 'open', old = state === 'open' && it.day && it.day < today && !it.repeat;
   change(it.id, { state, ...(old ? { day: '', time: '' } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`, 'restored');
@@ -82,8 +89,8 @@ function plan(it, day, extra = {}) {
   const to = day ? onDay(day) : anyDay();
   if (series(it)) {
     if (day === lateFor(it)) return change(it.id, extra) ?? render();
-    const all = () => { back(); change(it.id, { day: day || it.day, missed: 0 }, `Moved all: ${label(it)}`, 'to_day'); };
-    const { back } = takeOne(it, { day, time: day ? it.time : '', must: !!it.must, meeting: !!it.meeting && !!day, week: C.monday(day || today), ...extra }); store.count(day ? 'to_day' : 'to_week');
+    const all = () => { back(); change(it.id, { day: day || it.day, missed: 0, ...('time' in extra ? { time: extra.time } : {}) }, `Moved all: ${label(it)}`, 'to_day'); };
+    const { back } = takeOne(it, { day, time: day ? it.time : '', must: !!it.must, meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra }); store.count(day ? 'to_day' : 'to_week');
     toast(`Moved once: ${label(it)}`, back, day && ['Move all', all]); return render();
   }
   change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${day === today ? 'Today' : dayName(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
@@ -128,7 +135,8 @@ function guess() {
     o.repeat, !o.meeting && size(o)].filter(Boolean).join(' · ');
 }
 // The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
-function adding(on) { document.body.classList.toggle('adding', on); if (on) input.focus(); else input.blur(); }
+// Text left over from last time comes back selected, so typing replaces it.
+function adding(on) { const was = document.body.classList.contains('adding'); document.body.classList.toggle('adding', on); if (!on) return input.blur(); input.focus(); if (!was) input.select(); }
 $('plus').onclick = () => adding(true);
 input.addEventListener('blur', e => { if (!input.value.trim() && !$('add').contains(e.relatedTarget)) adding(false); });
 input.addEventListener('input', () => { $('toast').classList.remove('on'); guess(); });
@@ -359,6 +367,10 @@ function edit(id, split) {
     if (waiting) p.check = day.value; else { p.day = day.value; p.time = day.value ? time.value : ''; if (day.value) { p.fresh = false; if (it.later) { p.later = false; p.week = wk; } } }
     if (p.size !== it.size) store.count('fixed_size'); if (p.area) store.count('fixed_area'); if (p.name !== it.name) store.count('fixed_name');
     if (p.name !== it.name) p.hint = '';
+    // A new day for a repeat moves this one time, as it does everywhere else.
+    if (series(it) && p.repeat === it.repeat && p.day && p.day !== it.day) {
+      const { day: d, time: t, fresh, later, week, ...rest } = p, b = store.set(id, rest); plan(store.items.get(id), d, { time: t }); const back = undo; if (b) undo = () => { back?.(); store.set(id, b); }; return;
+    }
     const before = store.set(id, p); if (before) { toast('Saved', () => store.set(id, before)); render(); }
   };
   const go = (patch, text, n) => () => { dlg.commit = null; commit(); dlg.close(); change(id, patch, text, n); };
@@ -471,8 +483,9 @@ function toToday() { const t = ui.screen === 'week' && innerWidth >= 1000 && doc
 $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all'); $('tab-done').onclick = () => go('done'); $('more').onclick = more;
 $('hide').onclick = () => { ui.hide = !ui.hide; try { localStorage.setItem('tasks.hide', ui.hide ? '1' : '0'); } catch {} store.count('hide_work'); render(); };
 addEventListener('keydown', e => {
-  if (dlg.open || e.metaKey || e.ctrlKey || e.altKey) { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && undo && document.activeElement !== input) { e.preventDefault(); doUndo(); } return; }
-  if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '1') go('week'); else if (e.key === '2') go('all'); else if (e.key === '3') go('done'); else if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^\p{L}$/u.test(e.key)) adding(true); }
+  const special = e.altKey && !e.metaKey && /^\p{L}$/u.test(e.key) && e.key > '\x7f'; // ł, ż and the like, typed with Option or AltGr
+  if (dlg.open || e.metaKey || ((e.ctrlKey || e.altKey) && !special)) { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && undo && document.activeElement !== input) { e.preventDefault(); doUndo(); } return; }
+  if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^[\p{L}\p{N}]$/u.test(e.key)) adding(true); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } opened = performance.now(); openedAt = Date.now(); store.count('opened'); newDay(); render(); });
 addEventListener('pagehide', () => store.flush());

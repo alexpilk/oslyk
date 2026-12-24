@@ -1,5 +1,5 @@
 // Keeps the app itself on the device, so it opens without a connection. Task data is not stored here.
-const V = 'week-4', FILES = ['./', 'index.html', 'style.css', 'core.js', 'store.js', 'app.js', 'manifest.webmanifest', 'donkey.webp', 'fonts/latin.woff2', 'fonts/latin-ext.woff2', 'fonts/cyrillic.woff2', 'fonts/cyrillic-ext.woff2', 'icon-180.png', 'icon-512.png', 'Code.gs.txt'];
+const V = 'week-5', FILES = ['./', 'index.html', 'style.css', 'core.js', 'store.js', 'app.js', 'manifest.webmanifest', 'donkey.webp', 'fonts/latin.woff2', 'fonts/latin-ext.woff2', 'fonts/cyrillic.woff2', 'fonts/cyrillic-ext.woff2', 'icon-180.png', 'icon-512.png', 'Code.gs.txt'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('week-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
