@@ -13,6 +13,7 @@
   const addDays = (s, n) => { const d = date(s); d.setDate(d.getDate() + n); return iso(d); };
   const monday = s => addDays(s, -((date(s).getDay() + 6) % 7));
   const nextWeekday = (today, i) => addDays(today, (i - date(today).getDay() + 7) % 7);
+  const nextMonths = (s, n) => { const d = date(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return iso(d); };
   const nextMonthDay = (today, m, d) => {
     const y = date(today).getFullYear(), s = iso(new Date(y, m, d, 12));
     return s < today ? iso(new Date(y + 1, m, d, 12)) : s;
@@ -89,13 +90,30 @@
       if (ap && /pm/i.test(ap) && h < 12) h += 12; if (ap && /am/i.test(ap) && h === 12) h = 0;
       return h < 24 && +(mi || 0) < 60 ? `${pad(h)}:${mi || '00'}` : '';
     };
-    if ((m = cut(new RegExp(`\\bevery\\s+${WD}\\b${TM}`, 'iu')))) {
+    if (!new RegExp(`\\bevery\\s+(?:${WD}\\b|${MONTHS.join('|')})`, 'i').test(s) && (m = cut(new RegExp(`\\b(?:every\\s*day|daily|codziennie)(?!\\p{L})${TM}`, 'iu')))) {
+      o.repeat = 'daily'; o.day = today; o.time = clock(m[1], m[2], m[3]);
+    } else if ((m = cut(new RegExp(`\\bevery\\s+${WD}\\b${TM}`, 'iu')))) {
       o.repeat = 'weekly'; o.day = nextWeekday(today, DAYS.indexOf(m[1].toLowerCase())); o.time = clock(m[2], m[3], m[4]);
     } else if ((m = cut(new RegExp(`\\bevery\\s+(${MONTHS.join('|')})[a-z]*(?:\\s+(\\d{1,2}))?\\b`, 'i')))) {
       o.repeat = 'yearly'; o.day = nextMonthDay(today, MONTHS.indexOf(m[1].toLowerCase()), +(m[2] || 1));
     } else if ((m = cut(/\bevery\s+(week|month|year)\b|\b(weekly|monthly|yearly)\b/i))) {
       o.repeat = (m[1] ? m[1] + 'ly' : m[2]).toLowerCase();
     } else if (/\bannual\b/i.test(s)) o.repeat = 'yearly';
+    // Dates in numbers, and days counted from now.
+    const real = (y, mo, d) => { const s = iso(new Date(y, mo - 1, d, 12)); return s === `${y}-${pad(mo)}-${pad(d)}` ? s : ''; };
+    if (!o.day && (m = s.match(/(?<![\d.\/-])(20\d\d)-(\d\d)-(\d\d)(?![\d.\/-])/)) && real(+m[1], +m[2], +m[3])) { o.day = real(+m[1], +m[2], +m[3]); m = cut(new RegExp(`(?:\\b(?:on|by)\\s+)?${m[0]}${TM}`, 'iu')); o.time = clock(m[1], m[2], m[3]); }
+    if (!o.day && (m = s.match(/(?<![\d.\/-])(\d{1,2})[.\/](0\d|1[0-2])(?:[.\/](20\d\d))?\.?(?![\d\/-])(?!\s*(?:km|kg|zł|pln|eur|usd|%|€|\$))/iu))) {
+      const y = +(m[3] || today.slice(0, 4)), d = real(y, +m[2], +m[1]), n = m[3] || d >= today ? d : real(y + 1, +m[2], +m[1]);
+      if (n) { o.day = n; m = cut(new RegExp(`(?:\\b(?:on|by)\\s+)?${m[0].replace(/[.\/]/g, '\\$&')}${TM}`, 'iu')); o.time = clock(m[1], m[2], m[3]); }
+    }
+    if (!o.day && (m = cut(/\b(?:in\s+(?=\d|an?\s|one|two|three|four)|za\s+)(?:(\d{1,3}|an?|one|two|three|four)\s+)?(days?|weeks?|months?|dni|dzień|tydzień|tygodnie|miesiąc|miesiące)(?!\p{L})/iu))) {
+      const n = +m[1] || { two: 2, three: 3, four: 4 }[(m[1] || '').toLowerCase()] || 1, u = m[2].toLowerCase();
+      o.day = /^d/.test(u) ? addDays(today, n) : /^(w|t)/.test(u) ? addDays(today, 7 * n) : nextMonths(today, n);
+    }
+    if (!o.day && (m = cut(new RegExp(`\\bnext\\s+(?:${WD}|week|month)(?!\\p{L})${TM}`, 'iu')))) {
+      const nextMon = addDays(monday(today), 7);
+      o.day = m[1] ? addDays(nextMon, (DAYS.indexOf(m[1].toLowerCase()) + 6) % 7) : /week/i.test(m[0]) ? nextMon : nextMonths(today.slice(0, 8) + '01', 1); o.time = clock(m[2], m[3], m[4]);
+    }
     if (!o.day) {
       const wd = new RegExp(`\\b(?:on\\s+)?${WD}\\b${TM}`, 'iu'), w = s.match(wd);
       // "sun" and "sat" are also ordinary words, so they count only at the end or with a time.
@@ -107,7 +125,7 @@
         if (+m[1] >= 1 && +m[1] <= 31) { o.day = nextMonthDay(today, MONTHS.indexOf(m[2].toLowerCase()), +m[1]); o.time = clock(m[3], m[4], m[5]); }
       }
     }
-    if (o.day && !o.time && (m = cut(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i))) o.time = clock(m[1], m[2], m[3]);
+    if (o.day && !o.time && (m = cut(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i) || cut(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/))) o.time = clock(m[1], m[2], m[3]);
     if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
     o.name = s || text;
     o.meeting = !!o.time && /\b(standup|stand-up|sync|meeting|meet|1:1|retro|planning|demo|call with)\b/i.test(o.name);
@@ -116,10 +134,19 @@
     return o;
   }
 
+  // One line with several things, such as “milk, call bank, clean desk”, is several tasks. A shopping list, “buy milk, eggs, bread”, stays one.
+  function sentence(raw) {
+    const lines = raw.split(/\r?\n/); if (lines.filter(l => l.trim()).length !== 1) return lines;
+    const p = raw.split(/[,;](?=\s)/).map(x => x.trim()).filter(Boolean);
+    if (p.length < 3 || p.some(x => x.split(/\s+/).length > 7)) return lines;
+    const goods = /^(buy|get|order|pack|bring|take|send|pick up|kupić|kup|zamówić|spakować)\s/i.test(p[0].replace(codeStart(), ''));
+    return goods && p.slice(1).every(x => x.replace(/^(and|i)\s+/i, '').split(/\s+/).length < 2) || /^[^:]{2,30}:\s/.test(p[0]) ? lines : p.map(x => x.replace(/^(and|i)\s+(?=\S)/i, ''));
+  }
+
   // A pasted note -> tasks. Headings such as "follow-up:" apply to the lines below them.
   function parseNote(raw, today, model) {
     const out = []; let head = null;
-    for (const line of raw.split(/\r?\n/)) {
+    for (const line of sentence(raw)) {
       const l = line.replace(/^\s*[*•]\s*/, '').trim();
       if (!l) continue;
       if (/^[-–—_=\s]+$/.test(l)) { head = null; continue; }
@@ -150,26 +177,28 @@
   function nextDue(it, today) {
     let d = it.day || today;
     do {
-      if (it.repeat === 'weekly') d = addDays(d, 7);
-      else { const x = date(d), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + (it.repeat === 'yearly' ? 12 : 1));
-        x.setDate(Math.min(day, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); d = iso(x); }
+      d = it.repeat === 'daily' ? addDays(d, 1) : it.repeat === 'weekly' ? addDays(d, 7) : nextMonths(d, it.repeat === 'yearly' ? 12 : 1);
     } while (d <= today);
     return d;
   }
   // Repeats stay hidden until their time: yearly ones show four weeks ahead, others in their own week.
   const visible = (it, today) => !it.later && (!it.day || it.day <= addDays(monday(today), 6) || (it.repeat === 'yearly' && it.day <= addDays(today, 28)));
 
+  // After this many misses in a row the app asks about a routine, and after twice as many it pauses by itself.
+  const patience = it => (it.repeat === 'daily' ? 7 : 3);
+
   // What changes when days and weeks pass. Returns the fields to set, or null.
   function roll(it, today) {
     if (it.state !== 'open' || it.later) return null;
     const wk = monday(today), p = {};
     if (it.meeting) { if (it.day && it.day < wk) { if (it.repeat) p.day = nextDue({ ...it }, addDays(wk, -1)); else p.state = 'done'; } return Object.keys(p).length ? p : null; }
-    if (it.repeat === 'weekly' && it.day && it.day < wk) return { day: nextDue(it, addDays(wk, -1)), missed: (it.missed || 0) + 1 };
+    const late = it.day && it.day < today && it.repeat === 'daily' ? { day: today } : it.day && it.day < wk && it.repeat === 'weekly' ? { day: nextDue(it, addDays(wk, -1)) } : null;
+    if (late) { late.missed = (it.missed || 0) + 1; return late.missed >= 2 * patience(it) ? { later: true, day: '', week: '', missed: 0, paused: true } : late; }
     if (it.day && it.day < today && !it.repeat) { p.day = ''; p.time = ''; }
     if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.carried = (it.carried || 0) + 1; }
     return Object.keys(p).length ? p : null;
   }
 
-  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, same, merge, nextDue, visible, roll };
+  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, same, merge, nextDue, visible, roll, patience };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
