@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Oslyk</title>
-<meta name="claude:search" content="A personal weekly task list app. One box takes quick typed tasks or a pasted note, and tasks sit in one list for the week with must-do items on top, a row of days, and a screen showing everything by area. Similar to a to-do list or planner.">
+<meta name="claude:search" content="A personal weekly task app. One box takes quick typed tasks or a pasted note, new tasks wait to be sorted, and the week is a vertical list of days. A second screen shows every task by category, to choose what to do this week.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffd25c" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#3a424c" media="(prefers-color-scheme: dark)">
@@ -17,11 +17,12 @@
 <body>
 <header>
   <h1 id="title">This week</h1>
-  <nav aria-label="Screens"><button id="tab-week" aria-current="page">This week</button><button id="tab-all">Everything</button></nav>
-  <button id="hide" class="icon" aria-pressed="false">Hide work</button>
+  <nav aria-label="Screens"><button id="tab-week" aria-current="page">This week</button><button id="tab-all">Plan</button><button id="tab-done">Done</button></nav>
+  <button id="hide" class="icon" aria-pressed="false" aria-label="Hide work"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5h17v11h-17zM9 8.5V5h6v3.5M3.5 13h17"/><path class="off" d="M3 3l18 18"/></svg></button>
   <button id="more" class="icon" aria-label="More">•••</button>
 </header>
 <main id="main"></main>
+<button id="plus" aria-label="Add a task" title="Add a task, or just start typing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <form id="add" autocomplete="off">
   <div id="match"></div>
   <div id="guess" aria-live="polite"></div>
