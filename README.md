@@ -1,4 +1,4 @@
-# Week
+# Oslyk
 
 A fast weekly task list. One box takes anything you type or paste, and tasks sit in one list for the week.
 

@@ -2,21 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Week</title>
+<title>Oslyk</title>
 <meta name="claude:search" content="A personal weekly task list app. One box takes quick typed tasks or a pasted note, and tasks sit in one list for the week with must-do items on top, a row of days, and a screen showing everything by area. Similar to a to-do list or planner.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10191c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffd25c" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#3a424c" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-180.png">
 <link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="fonts/latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1 id="title">This week</h1>
-  <nav aria-label="Screens"><button id="tab-week" aria-current="page">Week</button><button id="tab-all">Everything</button></nav>
+  <nav aria-label="Screens"><button id="tab-week" aria-current="page">This week</button><button id="tab-all">Everything</button></nav>
   <button id="hide" class="icon" aria-pressed="false">Hide work</button>
   <button id="more" class="icon" aria-label="More">•••</button>
 </header>
@@ -26,7 +27,7 @@
   <div id="guess" aria-live="polite"></div>
   <div class="box">
     <textarea id="input" rows="1" placeholder="Type anything, or paste a list" aria-label="Add tasks" enterkeyhint="done" autocapitalize="off"></textarea>
-    <button id="go">Add</button>
+    <button id="go" aria-label="Add"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 </form>
 <div id="toast" role="status"></div>

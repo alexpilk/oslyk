@@ -17,7 +17,10 @@ const live = it => it.state === 'open' && shown(it);
 const inWeek = it => live(it) && C.visible(it, today);
 const byOrder = (a, b) => (a.order ?? a.created) - (b.order ?? b.created);
 const label = it => (it.tag ? C.TAGS[it.tag] + ' ' : '') + it.name;
-const size = it => C.SIZE_LABEL[it.size] || '';
+const size = it => it.size === 30 ? '' : C.SIZE_LABEL[it.size] || ''; // half an hour is the default, so it says nothing
+// Every area has a colour. The usual ones are fixed, and any other area gets one from its name, the same on every device.
+const HUE = { Work: 250, Home: 155, Errands: 60, Money: 195, Health: 22, Music: 300, 'Video & posts': 345, Fun: 110 };
+const tint = a => { if (!a || a === 'Other') return '--h:250;--k:.15'; let h = 7; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `--h:${HUE[a] ?? h % 360};--k:1`; };
 const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short' });
 const niceDate = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const areas = () => { const s = new Set(C.AREAS.slice(0, -1)); all().forEach(i => i.area && s.add(i.area)); s.add('Other'); return [...s]; };
@@ -59,7 +62,7 @@ function addText(raw) {
   store.count(list.length > 1 ? 'dump' : 'add', typing ? performance.now() - typing : null);
   if (opened && Date.now() - openedAt < 120000) store.count('open_to_saved', performance.now() - opened);
   opened = 0; typing = 0;
-  const parts = [made.length && `Added ${made.length === 1 ? label(made[0]) : made.length + ' tasks'}`, moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
+  const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Check back' : made[0].later ? 'Later' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
   toast(parts.join(', '), made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null);
   render(); if (names.auto) { clearTimeout(names.timer); names.timer = setTimeout(() => suggestNames(nameless()), 3000); }
 }
@@ -142,7 +145,7 @@ function sort(it, must) { change(it.id, { fresh: false, must, order: between(zon
 // --- rows ---
 function row(it, opt = {}) {
   const meta = opt.meta ?? [it.day && it.day >= today && !opt.noDay ? dayName(it.day) + (it.time ? ' ' + it.time : '') : '', it.project && opt.project !== false ? it.project : '', size(it)].filter(Boolean).join(' · ');
-  const r = el('div', { className: 'row' }, el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r.classList.add('done'); setTimeout(() => finish(it), 130); } }),
+  const r = el('div', { className: 'row', style: tint(it.area) }, el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r.classList.add('done'); setTimeout(() => finish(it), 130); } }),
     el('button', { className: 'name', onclick: () => edit(it.id) }, label(it)), opt.extra, el('span', { className: 'meta' + (it.day && it.day >= today ? ' hot' : '') }, meta), opt.tail);
   r.dataset.id = it.id; if (it.hint && opt.tail) r.append(hints(it)); return r;
 }
@@ -160,28 +163,32 @@ function week() {
   const days = el('div', { className: 'days' });
   for (let i = 0; i < 7; i++) {
     const d = C.addDays(wk, i), on = items.filter(x => x.day === d).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
-    const c = el('div', { className: 'day' + (d === today ? ' today' : d < today ? ' past' : '') }, el('b', {}, `${dayName(d)} ${+d.slice(8)}`),
-      on.map(x => el('button', { className: x.meeting ? '' : 'drag', onclick: () => edit(x.id) }, (x.time ? x.time + ' ' : '') + label(x))));
+    const c = el('div', { className: 'day' + (d === today ? ' today' : d < today ? ' past' : '') }, el('button', { className: 'date', ariaLabel: `Show ${niceDate(d)}`, ariaPressed: String(d === (ui.day || today)), onclick: () => { ui.day = d; render(); } }, el('span', {}, dayName(d)), el('b', {}, String(+d.slice(8))), el('i', { className: 'dots' }, on.slice(0, 3).map(x => el('i', { style: tint(x.area) })))),
+      on.map(x => el('button', { className: x.meeting ? '' : 'drag', style: tint(x.area), onclick: () => edit(x.id) }, (x.time ? x.time + ' ' : '') + label(x))));
     if (d >= today) c.dataset.drop = 'day:' + d; days.append(c);
   }
-  out.push(days);
+  const dd = ui.day && ui.day >= wk && ui.day <= end ? ui.day : today, onDay = items.filter(x => x.day === dd).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+  const agenda = el('div', { className: 'agenda' }, onDay.length ? onDay.map(x => el('button', { style: tint(x.area), onclick: () => edit(x.id) }, el('span', {}, x.time || (dd === today ? 'today' : dayName(dd))), label(x))) : el('p', { className: 'small' }, 'Nothing on ' + (dd === today ? 'today' : dayName(dd))));
+  const top = el('div', { className: 'top' }, ...out.splice(0)), now = el('div', { className: 'now' }), more = el('div', { className: 'rest' });
   const list = items.filter(x => !x.meeting), fresh = list.filter(x => x.fresh).sort((a, b) => b.created - a.created), must = list.filter(x => x.must && !x.fresh), rest = list.filter(x => !x.must && !x.fresh);
-  if (fresh.length) out.push(el('section', { className: 'fresh' }, el('h2', {}, 'Fresh', el('span', { className: 'n' }, String(fresh.length)), ask && fresh.some(x => !x.named) && el('button', { className: 'fold', disabled: names.busy, onclick: () => suggestNames(nameless()) }, names.busy ? 'Asking Claude…' : 'Suggest names'),
+  if (fresh.length) now.append(el('section', { className: 'fresh' }, el('h2', {}, 'Fresh', el('span', { className: 'n' }, String(fresh.length)), ask && fresh.some(x => !x.named) && el('button', { className: 'fold', disabled: names.busy, onclick: () => suggestNames(nameless()) }, names.busy ? 'Asking Claude…' : 'Suggest names'),
     el('button', { className: 'fold', style: 'margin-left:auto', onclick: () => { const b = fresh.map(x => [x.id, store.set(x.id, { fresh: false })]); store.count('fresh_cleared'); toast('Moved down into your week', () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'Move all down')),
-    fresh.map(x => row(x, { tail: el('div', { className: 'pick' }, el('button', { className: 'act', onclick: () => sort(x, true) }, 'Must'), el('button', { className: 'act', onclick: () => sort(x, false) }, 'If time'), handle(x)) }))));
+    foldList('fresh', fresh, 4, x => row(x, { meta: '', tail: el('div', { className: 'pick' }, el('button', { className: 'act' + (x.must ? ' main' : ''), onclick: () => sort(x, true) }, 'Must'), el('button', { className: 'act', onclick: () => sort(x, false) }, 'If time'), handle(x)) }))));
   const mz = el('div', { className: 'zone' }, must.length ? must.map(x => row(x, { tail: handle(x) })) : el('p', { className: 'small' }, 'Drag a task here, or end it with ! when you type.')); mz.dataset.drop = 'must';
-  out.push(el('section', { className: 'must' }, el('h2', {}, 'Must this week'), mz), el('div', { className: 'rule' }, 'If there is time'));
+  now.append(el('section', { className: 'must' }, el('h2', {}, 'Must this week'), mz, el('div', { className: 'load' }, el('span', {}, must.length ? `${must.length} to carry this week` : 'Nothing left to carry'), el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })))); more.append(el('div', { className: 'rule' }, 'If there is time'));
   const groups = el('div', { className: 'groups zone' }); groups.dataset.drop = 'rest';
   const by = new Map(); rest.forEach(x => (by.get(x.area) || by.set(x.area, []).get(x.area)).push(x));
-  for (const [a, l] of [...by].sort((x, y) => areas().indexOf(x[0]) - areas().indexOf(y[0]))) groups.append(el('section', {}, el('h2', {}, a, el('span', { className: 'n' }, String(l.length))), foldList('w:' + a, l, innerWidth < 720 ? 3 : 5, x => row(x, { tail: handle(x) }))));
+  for (const [a, l] of [...by].sort((x, y) => areas().indexOf(x[0]) - areas().indexOf(y[0]))) groups.append(el('section', { style: tint(a) }, el('h2', {}, a, el('span', { className: 'n' }, String(l.length))), foldList('w:' + a, l, innerWidth < 720 ? 3 : 5, x => row(x, { tail: handle(x) }))));
   if (!rest.length) groups.append(el('p', { className: 'small' }, list.length ? 'Nothing else this week.' : window.claude?.use && !store.loaded && !store.items.size ? 'Getting your tasks…' : 'Your week is empty. Type below, or bring tasks in from Everything.'));
-  out.push(groups);
+  more.append(groups);
   const wait = all().filter(x => x.state === 'waiting' && shown(x)).sort((a, b) => (a.check || '9').localeCompare(b.check || '9'));
-  if (wait.length) out.push(el('section', {}, el('h2', {}, 'Check back'), wait.map(x => row(x, { meta: x.check ? (x.check <= today ? 'now' : niceDate(x.check)) : '' }))));
+  const due = wait.filter(x => x.check && x.check <= today), wl = wait.filter(x => !due.includes(x));
+  if (due.length) top.append(el('section', { className: 'due' }, el('h2', {}, 'Check back now'), due.map(x => row(x, { meta: '' }))));
+  if (wl.length) more.append(el('section', { className: 'wait' }, el('h2', {}, 'Check back later'), wl.map(x => row(x, { meta: x.check ? (x.check <= today ? 'now' : niceDate(x.check)) : '' }))));
   const olds = lookBack();
-  if (olds.length) out.push(el('div', { className: 'card' }, el('h2', {}, 'From Later: still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)),
+  if (olds.length) more.append(el('div', { className: 'card' }, el('h2', {}, 'From Later: still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)),
     act('This week', () => change(x.id, { later: false, week: wk, looked: wk }, 'Moved to this week', 'old_picked')), act('Keep', () => change(x.id, { looked: wk }, null, 'old_kept')), act('Drop', () => change(x.id, { state: 'dropped', looked: wk }, 'Dropped', 'old_dropped'))))));
-  return out;
+  return [top, el('div', { className: 'when' }, days, agenda), now, more];
 }
 // Three old tasks a week, the same three on every device.
 function lookBack() {
@@ -189,7 +196,7 @@ function lookBack() {
   const used = all().filter(x => x.looked === wk).length;
   return used >= 3 ? [] : all().filter(x => live(x) && x.later && x.looked !== wk && x.created < Date.now() - 6e8).sort((a, b) => h(a.id) - h(b.id)).slice(0, 3 - used);
 }
-const kindText = s => { const it = store.items.get(s.item), p = []; if (s.dup) return `Same task twice: “${it?.name}” and “${store.items.get(s.dup)?.name}”. Keep the second`; if (s.set?.name) p.push(`“${it ? it.name : ''}” → ${s.set.name}`); else if (it) p.push(label(it)); if (s.set?.size) p.push(C.SIZE_LABEL[s.set.size]); if (s.set?.must) p.push('must'); if (s.set?.area) p.push(s.set.area); if (s.add) p.push((it ? 'start with: ' : '') + s.add.join(', ')); return p.join(' · '); };
+const kindText = s => { const it = store.items.get(s.item), p = []; if (s.dup) return `Same task twice: drop “${it?.name}”, keep “${store.items.get(s.dup)?.name}”`; if (s.set?.name) p.push(`“${it ? it.name : ''}” → ${s.set.name}`); else if (it) p.push(label(it)); if (s.set?.size) p.push(C.SIZE_LABEL[s.set.size]); if (s.set?.must) p.push('must'); if (s.set?.area) p.push(s.set.area); if (s.add) p.push((it ? 'start with: ' : '') + s.add.join(', ')); return p.join(' · '); };
 function accept(list) {
   const backs = [];
   for (const s of list) {
@@ -208,10 +215,9 @@ function accept(list) {
 function cards() {
   const out = [], s = [...store.sugg.values()].filter(x => { const it = store.items.get(x.item); return x.state === 'new' && (x.item ? it && it.state === 'open' && shown(it) : !(ui.hide && (x.add || []).some(t => C.parse(String(t), today).area === 'Work'))); });
   if (s.length) {
-    const open = ui.open.sugg, c = el('div', { className: 'card' }, el('h2', {}, `Claude tidied up ${s.length} ${s.length === 1 ? 'task' : 'tasks'}`));
+    const open = ui.open.sugg, c = el('div', { className: 'card sugg' + (open ? ' open' : '') }, el('h2', {}, `${s.length} ${s.length === 1 ? 'suggestion' : 'suggestions'} from Claude`));
     if (open) c.append(...s.map(x => el('div', { className: 'line' }, el('span', {}, kindText(x)), act('Accept', () => accept([x])), act('No', () => { store.setSugg(x.id, 'dismissed'); store.count('suggestion_dismissed'); render(); }))));
-    else c.append(el('p', { className: 'small', style: 'margin:0' }, s.slice(0, 2).map(kindText).join('; ') + (s.length > 2 ? ' …' : '')));
-    c.append(el('div', { className: 'acts' }, act('Accept all', () => accept(s), 'main'), act(open ? 'Close' : 'Look first', () => { ui.open.sugg = !open; render(); }))); out.push(c);
+    c.append(el('div', { className: 'acts' }, open && act('Accept all', () => accept(s), 'main'), act(open ? 'Close' : 'Look', () => { ui.open.sugg = !open; render(); }))); out.push(c);
   }
   const it = all().filter(inWeek).find(x => (x.carried || 0) >= 3 && x.asked !== x.carried && !x.repeat) || all().filter(inWeek).find(x => (x.missed || 0) >= 3);
   if (it) out.push(el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, it.repeat ? `Missed ${it.missed} times in a row.` : `Carried over for ${it.carried} weeks.`), el('div', { className: 'acts' }, it.repeat ? [
@@ -264,11 +270,12 @@ function everything() {
     for (const a of areas()) {
       const l = all().filter(x => x.area === a && shown(x) && (x.state === 'open' || x.state === 'waiting') && !x.meeting).sort(byOrder); if (!l.length) continue;
       const w = l.filter(inWeek), wt = l.filter(x => x.state === 'waiting'), due = l.filter(x => live(x) && !x.later && !inWeek(x)).sort((p, q) => p.day.localeCompare(q.day)), lt = l.filter(x => live(x) && x.later);
-      const s = el('div', { className: 'area' }, el('h2', {}, a, el('span', { className: 'n small' }, String(l.length)), a !== 'Work' && el('button', { className: 'fold', style: 'margin-left:auto', onclick: () => rename(a) }, 'Rename')));
+      const key = 'area:' + a, open = ui.open[key] ?? innerWidth >= 1100;
+      const s = el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', ariaExpanded: String(open), onclick: () => { ui.open[key] = !open; body(); } }, a, el('span', { className: 'n' }, String(l.length))), open && a !== 'Work' && el('button', { className: 'fold', onclick: () => rename(a) }, 'Rename')));
+      g.append(s); if (!open) continue;
       const part = (t, items, key, max, make) => items.length && s.append(el('h3', {}, t), ...foldList(key + a, items, max, make));
       part('This week', w, 'a', 5, x => row(x)); part('Waiting', wt, 'b', 5, x => row(x, { meta: x.check ? niceDate(x.check) : '' }));
       part('Coming up', due, 'c', 3, x => row(x, { meta: niceDate(x.day) })); part('Later', lt, 'd', 3, x => row(x, { meta: x.decide ? 'decide' : size(x), extra: bring(x) }));
-      g.append(s);
     }
     box.replaceChildren(g);
   }
@@ -309,7 +316,7 @@ function edit(id, split) {
       act(it.must ? 'Not a must' : 'Must', go({ must: !it.must, later: false, week: wk, fresh: false }, it.must ? 'Not a must' : 'Must this week', 'must')),
       it.later ? act('This week', go({ later: false, week: wk }, 'Moved to this week', 'to_week')) : act('Later', go({ later: true, week: '', must: false, day: '', time: '', carried: 0 }, 'Moved to Later', 'to_later')),
       act('Waiting', go({ state: 'waiting', check: C.addDays(today, 7), must: false }, 'Check back in a week', 'waiting'))],
-      !split && !waiting && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Drop', go({ state: 'dropped' }, 'Dropped', 'dropped')), act('Close', () => dlg.close(), 'main')));
+      !split && !waiting && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Drop', go({ state: 'dropped' }, 'Dropped', 'dropped'), 'bad')), el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   if (split) first.focus(); else dlg.querySelector('.main')?.focus();
 }
 function rename(a) {
@@ -346,7 +353,9 @@ main.addEventListener('pointerdown', e => {
   drag = { it, r, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse' };
   if (e.target.closest('.grip')) { e.target.setPointerCapture?.(e.pointerId); lift(); } else if (drag.touch) drag.timer = setTimeout(() => lift(), 280);
 });
-function lift() { if (!drag) return; drag.on = true; drag.ghost = el('div', { className: 'ghost' }, label(drag.it)); document.body.append(drag.ghost); drag.r.classList.add('lifted'); document.body.classList.add('dragging'); drag.scroll = setInterval(() => { const y = drag.y; if (y < 58) scrollBy(0, -14); else if (y > innerHeight - 130) scrollBy(0, 14); }, 16); move(drag.x, drag.y); navigator.vibrate?.(8); }
+function lift() { if (!drag) return; drag.on = true; drag.ghost = el('div', { className: 'ghost' }, label(drag.it)); document.body.append(drag.ghost); drag.r.classList.add('lifted');
+  if (innerWidth < 1100) document.body.append(drag.bar = el('div', { className: 'bar' }, [0, 1, 2, 3, 4, 5, 6].map(i => C.addDays(C.monday(today), i)).filter(d => d >= today).map(d => el('div', { 'data-drop': 'day:' + d }, el('span', {}, dayName(d)), el('b', {}, String(+d.slice(8)))))));
+  document.body.classList.add('dragging'); drag.scroll = setInterval(() => { const y = drag.y, n = document.querySelector('.now'), by = n && innerWidth >= 1100 && drag.x < n.offsetWidth ? n : window; if (y < 58) by.scrollBy(0, -14); else if (y > innerHeight - 130 && !drag.bar?.contains(drag.zone)) by.scrollBy(0, 14); }, 16); move(drag.x, drag.y); navigator.vibrate?.(8); }
 function move(x, y) {
   drag.x = x; drag.y = y; drag.ghost.style.left = x + 'px'; drag.ghost.style.top = y + 'px';
   const z = dropAt(x, y); if (z !== drag.zone) { drag.zone?.classList.remove('over'); z?.classList.add('over'); drag.zone = z; }
@@ -368,7 +377,7 @@ addEventListener('pointermove', e => {
   move(e.clientX, e.clientY);
 });
 addEventListener('touchmove', e => { if (drag?.on) e.preventDefault(); }, { passive: false });
-function endDrag() { if (!drag) return; clearTimeout(drag.timer); clearInterval(drag.scroll); document.body.classList.remove('dragging'); drag.ghost?.remove(); drag.line?.remove(); drag.r.classList.remove('lifted'); drag.zone?.classList.remove('over'); drag = null; }
+function endDrag() { if (!drag) return; clearTimeout(drag.timer); clearInterval(drag.scroll); document.body.classList.remove('dragging'); drag.ghost?.remove(); drag.line?.remove(); drag.bar?.remove(); drag.r.classList.remove('lifted'); drag.zone?.classList.remove('over'); drag = null; }
 addEventListener('pointercancel', endDrag);
 addEventListener('pointerup', e => {
   if (!drag || e.pointerId !== drag.id) return; const d = drag, on = d.on, z = d.zone, land = d.spot, moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 5; endDrag(); if (!on) return;
@@ -388,7 +397,7 @@ function render() {
   for (const s of ['week', 'all']) $('tab-' + s).toggleAttribute('aria-current', ui.screen === s);
   $('title').textContent = ui.screen === 'week' ? `Week of ${niceDate(C.monday(today))}` : 'Everything';
   if (document.activeElement?.id === 'find') return;
-  const y = scrollY; main.replaceChildren(...(ui.screen === 'week' ? week() : everything())); if (scrollY !== y) scrollTo(0, y);
+  const y = scrollY, ny = document.querySelector('.now')?.scrollTop; main.replaceChildren(...(ui.screen === 'week' ? week() : everything())); if (scrollY !== y) scrollTo(0, y); if (ny) { const n = document.querySelector('.now'); if (n) n.scrollTop = ny; }
 }
 function newDay() {
   today = C.iso(new Date()); if (!store.items.size) return;
