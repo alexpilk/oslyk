@@ -16,7 +16,11 @@ const shown = it => !(ui.hide && isWork(it));
 const live = it => it.state === 'open' && shown(it);
 const inWeek = it => live(it) && C.visible(it, today);
 const byOrder = (a, b) => (a.order ?? a.created) - (b.order ?? b.created);
-const label = it => (it.tag ? C.TAGS[it.tag] + ' ' : '') + it.name;
+// Every task starts with the emoji of its category. A work project has a sign of its own, which stands for Work too.
+const EMOJI = { Work: '💼', Home: '🏠', Errands: '🛒', Money: '💰', Health: '🩺', Music: '🎵', 'Video & posts': '🎬', Fun: '🎉', Other: '📌' };
+const emo = it => (it.tag && C.TAGS[it.tag]) || EMOJI[it.area || 'Other'] || '🏷️';
+const label = it => emo(it) + ' ' + it.name;
+const named = it => [el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('span', {}, it.name)];
 const size = it => it.size === 30 ? '' : C.SIZE_LABEL[it.size] || ''; // half an hour is the default, so it says nothing
 // Every area has a colour. The usual ones are fixed, and any other area gets one from its name, the same on every device.
 const HUE = { Work: 250, Home: 155, Errands: 60, Money: 195, Health: 22, Music: 300, 'Video & posts': 345, Fun: 110 };
@@ -119,8 +123,9 @@ function addText(raw) {
   if (opened && Date.now() - openedAt < 120000) store.count('open_to_saved', performance.now() - opened);
   opened = 0; typing = 0;
   const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Check back' : made[0].later ? 'Plan' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
-  toast(parts.join(', '), made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null);
-  render();
+  const ids = [...made, ...already].map(i => i.id).concat(moved.map(([id]) => id)), hid = ids.map(id => store.items.get(id)).find(x => x.later && shown(x));
+  toast(parts.join(', '), made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null, hid && ui.screen !== 'all' && ['Show', () => reveal([hid.id], 'all')]);
+  reveal(ids, ids.some(id => !store.items.get(id).later) ? 'week' : ui.screen);
 }
 function guess() {
   const v = input.value; input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + 4, innerHeight * .4) + 'px';
@@ -130,19 +135,34 @@ function guess() {
   const list = C.parseNote(v, today, model);
   if (list.length !== 1) { $('guess').textContent = `${list.length} tasks`; return; }
   const o = list[0];
-  $('guess').textContent = [(o.tag ? C.TAGS[o.tag] + ' ' : '') + o.area, o.project && 'project ' + o.project, o.must && 'must',
+  $('guess').textContent = [emo(o) + ' ' + o.area, o.project && 'project ' + o.project, o.must && 'must',
     o.state === 'waiting' ? 'check back ' + niceDate(o.check) : o.later ? 'later' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
     o.repeat, !o.meeting && size(o)].filter(Boolean).join(' · ');
 }
 // The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
 // Text left over from last time comes back selected, so typing replaces it.
-function adding(on) { const was = document.body.classList.contains('adding'); document.body.classList.toggle('adding', on); if (!on) return input.blur(); input.focus(); if (!was) input.select(); }
+function adding(on) { const was = document.body.classList.contains('adding'); document.body.classList.toggle('adding', on); if (!on) return input.blur();
+  if (!was) { if (innerWidth < 1000 || ui.screen !== 'week') scrollTo(0, 0); const n = document.querySelector('.now'); if (n) n.scrollTop = 0; } input.focus({ preventScroll: true }); if (!was) input.select(); }
 $('plus').onclick = () => adding(true);
-input.addEventListener('blur', e => { if (!input.value.trim() && !$('add').contains(e.relatedTarget)) adding(false); });
+input.addEventListener('blur', () => setTimeout(() => { if (!input.value.trim() && !$('add').contains(document.activeElement)) adding(false); }, 200)); // after the tap that caused it, so nothing moves under the finger
+// The message stays above the keyboard of a phone.
+if (window.visualViewport) for (const n of ['resize', 'scroll']) visualViewport.addEventListener(n, () => document.body.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px'));
 input.addEventListener('input', () => { $('toast').classList.remove('on'); guess(); });
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
 $('add').addEventListener('submit', e => { e.preventDefault(); submit(); });
 function submit() { const v = input.value; if (!v.trim()) return; input.value = ''; guess(); addText(v); input.focus(); }
+
+// Brings tasks into view on the screen where they are, and lights them up for a moment.
+let litT;
+function reveal(ids, screen) {
+  const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); ui.edit = null; ui.screen = screen;
+  if (screen === 'week' && l.some(x => x.day >= from && x.day < C.addDays(from, 7))) ui.open.next = true;
+  if (screen === 'all') for (const x of l) ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = true;
+  render(); clearTimeout(litT); litT = setTimeout(() => { ui.lit = null; document.querySelectorAll('.lit').forEach(n => n.classList.remove('lit')); }, 2500);
+  const n = document.querySelector('.row.lit'); if (!n) return;
+  const b = n.getBoundingClientRect(), open = document.body.classList.contains('adding'), top = (open ? $('add') : document.querySelector('header')).getBoundingClientRect().bottom, end = (visualViewport?.height || innerHeight) - 70;
+  if (!n.closest('.now') || innerWidth < 1000) { if (b.top < top && !(innerWidth >= 1000 && screen === 'week') || b.top < 0 || b.bottom > end) scrollBy(0, b.top - Math.max(top, 0) - 24); }
+}
 
 // Tasks you already have, offered while you type.
 function matches(v) {
@@ -173,19 +193,19 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 }
 
 // --- rows ---
-const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14' };
+const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
 const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else ui.edit = null; setTimeout(() => finish(it), 130); } });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else ui.edit = null; remove(it); } }, icon('bin'));
 function row(it, opt = {}) {
   if (ui.edit === it.id && !opt.fixed) return editor(it);
   const meta = opt.meta ?? (it.state === 'waiting' ? 'check back' : it.time || '');
-  const r = el('div', { className: 'row' + (it.must ? ' must' : '') + (opt.cls ? ' ' + opt.cls : ''), style: tint(it.area) }, tick(it, () => r),
-    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, label(it)), el('span', { className: 'meta' }, meta), opt.extra, bin(it));
+  const r = el('div', { className: 'row' + (it.must ? ' must' : '') + (opt.cls ? ' ' + opt.cls : '') + (ui.lit?.has(it.id) ? ' lit' : ''), style: tint(it.area) }, tick(it, () => r),
+    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it)), el('span', { className: 'meta' }, meta), opt.extra, bin(it));
   r.dataset.id = it.id; return r;
 }
 // A finished task: its box is ticked, and unticking it opens the task again.
-const doneRow = (it, meta = '') => el('div', { className: 'row done' }, el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => reopen(it) }), el('span', { className: 'name' }, label(it)), el('span', { className: 'meta' }, meta), bin(it));
+const doneRow = (it, meta = '') => el('div', { className: 'row done' }, el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => reopen(it) }), el('span', { className: 'name' }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
 
 // A tapped task opens where it stands: rename it, give it a day, file it, finish it or delete it.
 function open(id) { saveName(); ui.edit = id; render(); if (matchMedia('(hover:hover)').matches) { const i = $('name'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); } }
@@ -197,13 +217,13 @@ function saveName() {
 function editor(it) {
   const now = () => { saveName(); return store.items.get(it.id); }, inD = inDump(it), pick = (d, ...k) => el('button', { className: 'day-pick', ariaPressed: String(it.day === d), onclick: () => plan(now(), d) }, ...k);
   const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) },
-    el('div', { className: 'line' }, tick(it, () => r), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it)),
+    el('div', { className: 'line' }, tick(it, () => r), el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it)),
     !inD && el('p', { className: 'small about' }, [it.area, it.time, it.repeat && { weekly: 'every week', monthly: 'every month', yearly: 'every year' }[it.repeat], size(it)].filter(Boolean).join(' · ')),
     el('div', { className: 'pick-days', role: 'group', ariaLabel: 'Day' }, daysFrom(today, 7).map(d => pick(d, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
     el('div', { className: 'picks' }, el('button', { className: 'act', ariaPressed: String(!inD && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
       el('button', { className: 'act', ariaPressed: String(!!it.must), onclick: () => { const x = now(); change(x.id, { must: !x.must }, x.must ? 'Not a must' : 'Must', 'must'); } }, 'Must'),
       !inD && !it.later && act('Not this week', () => { const x = now(); file(x, x.area); }), act('More…', () => { now(); ui.edit = null; render(); edit(it.id); })),
-    inD && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), style: tint(a), onclick: () => file(now(), a) }, a))));
+    inD && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), style: tint(a), onclick: () => file(now(), a) }, emo({ area: a }) + ' ' + a))));
   r.dataset.id = it.id; return r;
 }
 document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.classList?.contains('name'))) close(); });
@@ -219,8 +239,10 @@ function week() {
   const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(), now = el('div', { className: 'now' });
   now.append(...start(), el('section', { className: 'dump' }, el('h2', {}, waiting.length ? 'To sort' : 'Nothing to sort', waiting.length > 0 && el('span', { className: 'n' }, String(waiting.length)),
     waiting.length > 1 && el('button', { className: 'fold', title: 'Put each one in the category it was given', onclick: () => { ui.edit = null; const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`${b.length} tasks are in Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'File all')),
-    foldList('dump', waiting, wide ? 9 : 4, x => row(x, { meta: '' }))), ...suggestions(),
-    el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
+    foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions());
+  // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
+  const any = anyDay(), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length))), el('div', { className: 'tasks' }, foldList('any', any, Math.max(wide ? 6 : 5, Math.min(12, any.filter(x => x.must).length)), x => row(x, { meta: x.day ? niceDate(x.day) : '' })), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
+  if (wide) now.append(s, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
   const day = d => {
     const l = onDay(d), done = doneOn(d), past = d < today;
     const list = el('div', { className: 'tasks' }, l.map(x => row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
@@ -228,16 +250,15 @@ function week() {
     const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))), list);
     if (!past) s.dataset.drop = 'day:' + d; return s;
   };
-  const any = anyDay(), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day'), el('div', { className: 'tasks' }, foldList('any', any, Math.max(6, Math.min(12, any.filter(x => x.must).length)), x => row(x, { meta: x.day ? niceDate(x.day) : '' })), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
   const next = daysFrom(C.addDays(wk, 7), 7), n = next.reduce((t, d) => t + onDay(d).length, 0), openNext = ui.open.next;
-  return [now, el('div', { className: 'week' }, daysFrom(wk, 7).map(day), s, el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
+  return [now, el('div', { className: 'week' }, !wide && s, daysFrom(wk, 7).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
 }
 const clock = () => new Date().toTimeString().slice(0, 5);
 // Three old tasks a week, the same three on every device.
 function lookBack() {
   const wk = C.monday(today), h = s => { let x = 7; for (const c of s + wk) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
   const used = all().filter(x => x.looked === wk).length;
-  return used >= 3 ? [] : all().filter(x => live(x) && x.later && x.looked !== wk && x.created < Date.now() - 6e8).sort((a, b) => h(a.id) - h(b.id)).slice(0, 3 - used);
+  return used >= 3 ? [] : all().filter(x => live(x) && x.later && x.pri !== 'down' && x.looked !== wk && x.created < Date.now() - 6e8).sort((a, b) => h(a.id) - h(b.id)).slice(0, 3 - used);
 }
 const kindText = s => { const it = store.items.get(s.item), p = []; if (s.dup) return `Same task twice: drop “${it?.name}”, keep “${store.items.get(s.dup)?.name}”`; if (s.set?.name) p.push(`“${it ? it.name : ''}” → ${s.set.name}`); else if (it) p.push(label(it)); if (s.set?.size) p.push(C.SIZE_LABEL[s.set.size]); if (s.set?.must) p.push('must'); if (s.set?.area) p.push(s.set.area); if (s.add) p.push((it ? 'start with: ' : '') + s.add.join(', ')); return p.join(' · '); };
 function accept(list) {
@@ -308,7 +329,9 @@ function planning() {
   // The button on the right puts a task into this week, or takes it out again.
   const choose = x => {
     const on = !x.later && (inWeek(x) || x.day), w = x.state === 'waiting';
-    return row(x, { cls: on ? 'on' : '', meta: w ? (x.check ? 'check ' + niceDate(x.check) : 'waiting') : size(x), extra: !w && el('button', { className: 'pickme', ariaPressed: String(!!on), title: on ? 'Take out of this week' : 'Do it this week', ariaLabel: (on ? 'Take out of this week: ' : 'Do it this week: ') + x.name, onclick: () => (on ? file(x, x.area) : plan(x, '')) }, on ? (x.day ? (x.day <= C.addDays(wk, 6) ? dayName(x.day) : niceDate(x.day)) : 'This week') : icon('plus')) });
+    const rank = (to, icn, text) => el('button', { className: 'rank', ariaPressed: String(x.pri === to), title: text, ariaLabel: text + ': ' + x.name, onclick: () => { const was = x.pri === to; change(x.id, { pri: was ? '' : to }, was ? `Back in the middle: ${label(x)}` : `${to === 'up' ? 'Prioritised' : 'Buried'}: ${label(x)}`, 'pri_' + (was ? 'off' : to)); } }, icon(icn));
+    return row(x, { cls: on ? 'on' : '', meta: w ? (x.check ? 'check ' + niceDate(x.check) : 'waiting') : size(x), extra: [rank('up', 'up', 'Prioritise'), rank('down', 'down', 'Bury'),
+      !w && el('button', { className: 'pickme', ariaPressed: String(!!on), title: on ? 'Take out of this week' : 'Do it this week', ariaLabel: (on ? 'Take out of this week: ' : 'Do it this week: ') + x.name, onclick: () => (on ? file(x, x.area) : plan(x, '')) }, on ? (x.day ? (x.day <= C.addDays(wk, 6) ? dayName(x.day) : niceDate(x.day)) : icon('check')) : icon('plus'))] });
   };
   function body() {
     const q = ui.find.toLowerCase().trim();
@@ -320,9 +343,10 @@ function planning() {
     const g = el('div', { className: 'areas' }), rank = x => (x.state === 'waiting' ? 1 : x.later ? 0 : 2);
     for (const a of areas()) {
       const l = all().filter(x => x.area === a && shown(x) && (x.state === 'open' || x.state === 'waiting') && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
-      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, n = l.filter(x => rank(x) === 2).length;
-      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length)))),
-        isOpen && foldList('a:' + a, l, 8, choose), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
+      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, n = l.filter(x => rank(x) === 2).length, up = l.filter(x => x.pri === 'up'), down = l.filter(x => x.pri === 'down');
+      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length)))),
+        isOpen && up.length > 0 && el('div', { className: 'first' }, el('h3', {}, 'Prioritised'), up.map(choose)), isOpen && foldList('a:' + a, l.filter(x => !x.pri), 8, choose),
+        isOpen && down.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, down, 3, choose)), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
     }
     const olds = lookBack();
     box.replaceChildren(...stuck(), g, olds.length ? el('div', { className: 'card' }, el('h2', {}, 'Still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)), el('div', { className: 'pair' },
@@ -344,7 +368,7 @@ function history() {
   // Deleted tasks can be put back for a month.
   const when = x => x.t?.state || 0, gone = all().filter(x => x.state === 'dropped' && x.src !== 'undone' && shown(x) && when(x) > Date.now() - 2592e6).sort((a, b) => when(b) - when(a)), openGone = ui.open.gone;
   if (gone.length) out.push(el('section', { className: 'deleted' }, el('button', { className: 'fold', ariaExpanded: String(!!openGone), onclick: () => { ui.open.gone = !openGone; render(); } }, openGone ? 'Hide deleted' : `Deleted (${gone.length})`),
-    openGone && gone.map(x => el('div', { className: 'row' }, el('span', { className: 'name' }, label(x)), act('Put back', () => restore(x))))));
+    openGone && gone.map(x => el('div', { className: 'row' }, el('span', { className: 'name' }, named(x)), act('Put back', () => restore(x))))));
   return [el('div', { className: 'history' }, out)];
 }
 
@@ -402,7 +426,7 @@ function more() {
   show(el('h2', {}, 'More'), el('p', { className: 'small' }, st), el('label', { htmlFor: 'm-note' }, 'This annoys me'), note, el('div', { className: 'acts' }, act('Save note', () => { if (note.value.trim()) { store.note(ui.screen, note.value.trim()); dlg.close(); toast('Noted'); } }, 'main')),
     el('p', { className: 'small' }, 'Counted today, without any task text: ' + (n || 'nothing yet')), el('div', { className: 'acts' },
       act('Fresh start', () => { dlg.close(); const b = all().filter(x => inWeek(x) && !x.meeting && !x.repeat).map(x => [x.id, store.set(x.id, { later: true, week: '', must: false, day: '', time: '', carried: 0 })]); toast(`${b.length} tasks are back in Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render(); }),
-      act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, label(x), x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } }),
+      act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, (C.TAGS[x.tag] ? C.TAGS[x.tag] + ' ' : '') + x.name, x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } }),
       window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)], act('Close', () => dlg.close())));
 }
 function connectSheet() {
@@ -488,6 +512,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^[\p{L}\p{N}]$/u.test(e.key)) adding(true); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } opened = performance.now(); openedAt = Date.now(); store.count('opened'); newDay(); render(); });
+matchMedia('(min-width:1000px)').addEventListener('change', () => render());
 addEventListener('pagehide', () => store.flush());
 setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 60000);
 
