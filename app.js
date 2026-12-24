@@ -37,9 +37,9 @@ const daysFrom = (d, n) => Array.from({ length: n }, (_, i) => C.addDays(d, i));
 
 // --- changes, always with an undo ---
 let undo = null, toastT;
-function toast(text, back) {
+function toast(text, back, also) { // also: a second choice, such as “Delete all”
   undo = back || null; const t = $('toast');
-  t.replaceChildren(el('span', {}, text)); if (back) t.append(el('button', { id: 'undo', onclick: doUndo }, 'Undo'));
+  t.replaceChildren(el('span', {}, text)); if (also) t.append(el('button', { id: 'also', onclick: () => { t.classList.remove('on'); also[1](); } }, also[0])); if (back) t.append(el('button', { id: 'undo', onclick: doUndo }, 'Undo'));
   t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 7000);
 }
 function doUndo() { const u = undo; undo = null; $('toast').classList.remove('on'); if (u) { u(); store.count('undo'); render(); } }
@@ -49,25 +49,47 @@ function change(id, patch, text, name) {
   if (text) toast(text, () => store.set(id, before));
   render();
 }
+// Sorting goes on by itself: once a task leaves the dump, the one below it opens. A second tap right after is not meant for that one.
+let movedOn = 0;
+function nextUp(it) { const l = inDump(it) ? dump() : [], n = l[l.findIndex(x => x.id === it.id) + 1]; ui.edit = n ? n.id : null; if (n) movedOn = performance.now(); }
+document.addEventListener('click', e => { if (performance.now() - movedOn < 300 && e.target.closest('.edit')) stop(e); }, true);
+// One time of a repeat, taken out of the series as a task of its own. The series goes on to its next date.
+function takeOne(it, extra) {
+  const next = C.nextDue(it, today), before = store.set(it.id, { day: next, week: '', missed: 0, ...(extra.state === 'done' ? { lastDone: today, must: false } : {}) });
+  const copy = store.add({ text: it.text, name: it.name, area: it.area, tag: it.tag || '', project: it.project || '', size: it.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: C.monday(today), src: 'repeat', ...extra });
+  return { next, back: () => { store.set(copy.id, { state: 'dropped', src: 'undone' }); if (before) store.set(it.id, before); } };
+}
+const series = it => !!it.repeat && !!it.day && it.state === 'open';
 function finish(it) {
-  if (it.repeat) {
-    const next = C.nextDue(it, today), before = store.set(it.id, { day: next, week: '', missed: 0, lastDone: today, must: false });
-    // The repeat moves on, and a finished copy stays behind for the week and the history.
-    const copy = store.add({ text: it.text, name: it.name, area: it.area, tag: it.tag || '', project: it.project || '', size: it.size, state: 'done', doneAt: today, must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: C.monday(today), src: 'repeat' });
-    store.count('done'); toast(`Done. Back ${niceDate(next)}`, () => { store.set(copy.id, { state: 'dropped' }); if (before) store.set(it.id, before); }); return render();
-  }
+  if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today }); store.count('done'); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
   change(it.id, { state: 'done', doneAt: today }, 'Done', 'done');
 }
-const remove = it => change(it.id, { state: 'dropped' }, `Deleted ${label(it)}`, 'dropped');
+const drop = it => change(it.id, { state: 'dropped' }, `Deleted ${label(it)}`, 'dropped');
+// Deleting a repeat leaves out this one time; deleting all of them is offered next to it.
+function skip(it) {
+  const before = store.set(it.id, { day: C.nextDue(it, today), week: '', missed: 0 }); store.count('skipped');
+  toast(`Skipped once: ${label(it)}`, () => before && store.set(it.id, before), ['Delete all', () => { if (before) store.set(it.id, before); drop(it); }]); render();
+}
+const remove = it => (series(it) ? skip(it) : drop(it));
 const reopen = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
+function restore(it) {
+  const state = it.doneAt ? 'done' : it.check ? 'waiting' : 'open', old = state === 'open' && it.day && it.day < today && !it.repeat;
+  change(it.id, { state, ...(old ? { day: '', time: '' } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`, 'restored');
+}
 // Give a task a day, or '' for some time this week. A task from the dump brings up the next one, so the dump can be sorted in one go.
 function plan(it, day, extra = {}) {
-  const was = inDump(it) && ui.edit === it.id, l = was ? dump() : [], n = l[l.findIndex(x => x.id === it.id) + 1];
-  const to = day ? onDay(day) : anyDay(); if (was) ui.edit = n ? n.id : null; else ui.edit = null;
+  if (ui.edit === it.id) nextUp(it); else ui.edit = null;
+  const to = day ? onDay(day) : anyDay();
+  if (series(it)) {
+    if (day === lateFor(it)) return change(it.id, extra) ?? render();
+    const all = () => { back(); change(it.id, { day: day || it.day, missed: 0 }, `Moved all: ${label(it)}`, 'to_day'); };
+    const { back } = takeOne(it, { day, time: day ? it.time : '', must: !!it.must, meeting: !!it.meeting && !!day, week: C.monday(day || today), ...extra }); store.count(day ? 'to_day' : 'to_week');
+    toast(`Moved once: ${label(it)}`, back, day && ['Move all', all]); return render();
+  }
   change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${day === today ? 'Today' : dayName(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
 }
 function file(it, area) {
-  const l = dump(), n = l[l.findIndex(x => x.id === it.id) + 1]; ui.edit = inDump(it) && n ? n.id : null;
+  nextUp(it); if (series(it)) return skip(it);
   change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '', later: true, week: '', day: '', time: '', fresh: false }, `${label(it)} is in ${area}`, 'filed');
 }
 
@@ -145,8 +167,8 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 // --- rows ---
 const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
-const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); ui.edit = null; setTimeout(() => finish(it), 130); } });
-const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { ui.edit = null; remove(it); } }, icon('bin'));
+const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else ui.edit = null; setTimeout(() => finish(it), 130); } });
+const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else ui.edit = null; remove(it); } }, icon('bin'));
 function row(it, opt = {}) {
   if (ui.edit === it.id && !opt.fixed) return editor(it);
   const meta = opt.meta ?? (it.state === 'waiting' ? 'check back' : it.time || '');
@@ -155,7 +177,7 @@ function row(it, opt = {}) {
   r.dataset.id = it.id; return r;
 }
 // A finished task: its box is ticked, and unticking it opens the task again.
-const doneRow = it => el('div', { className: 'row done' }, el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => reopen(it) }), el('span', { className: 'name' }, label(it)));
+const doneRow = (it, meta = '') => el('div', { className: 'row done' }, el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => reopen(it) }), el('span', { className: 'name' }, label(it)), el('span', { className: 'meta' }, meta), bin(it));
 
 // A tapped task opens where it stands: rename it, give it a day, file it, finish it or delete it.
 function open(id) { saveName(); ui.edit = id; render(); if (matchMedia('(hover:hover)').matches) { const i = $('name'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); } }
@@ -168,11 +190,12 @@ function editor(it) {
   const now = () => { saveName(); return store.items.get(it.id); }, inD = inDump(it), pick = (d, ...k) => el('button', { className: 'day-pick', ariaPressed: String(it.day === d), onclick: () => plan(now(), d) }, ...k);
   const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) },
     el('div', { className: 'line' }, tick(it, () => r), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it)),
+    !inD && el('p', { className: 'small about' }, [it.area, it.time, it.repeat && { weekly: 'every week', monthly: 'every month', yearly: 'every year' }[it.repeat], size(it)].filter(Boolean).join(' · ')),
     el('div', { className: 'pick-days', role: 'group', ariaLabel: 'Day' }, daysFrom(today, 7).map(d => pick(d, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
     el('div', { className: 'picks' }, el('button', { className: 'act', ariaPressed: String(!inD && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
       el('button', { className: 'act', ariaPressed: String(!!it.must), onclick: () => { const x = now(); change(x.id, { must: !x.must }, x.must ? 'Not a must' : 'Must', 'must'); } }, 'Must'),
       !inD && !it.later && act('Not this week', () => { const x = now(); file(x, x.area); }), act('More…', () => { now(); ui.edit = null; render(); edit(it.id); })),
-    inD && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, [it.area, ...areas().filter(a => a !== it.area)].map(a => el('button', { className: 'cat', style: tint(a), onclick: () => file(now(), a) }, a))));
+    inD && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), style: tint(a), onclick: () => file(now(), a) }, a))));
   r.dataset.id = it.id; return r;
 }
 document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.classList?.contains('name'))) close(); });
@@ -193,8 +216,8 @@ function week() {
   const day = d => {
     const l = onDay(d), done = doneOn(d), past = d < today;
     const list = el('div', { className: 'tasks' }, l.map(x => row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
-      done.map(doneRow));
-    const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))), list);
+      past || done.length > 8 ? foldList('done:' + d, done, wide ? 4 : 3, x => doneRow(x)) : done.map(x => doneRow(x)));
+    const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))), list);
     if (!past) s.dataset.drop = 'day:' + d; return s;
   };
   const any = anyDay(), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day'), el('div', { className: 'tasks' }, foldList('any', any, Math.max(6, Math.min(12, any.filter(x => x.must).length)), x => row(x, { meta: x.day ? niceDate(x.day) : '' })), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
@@ -216,7 +239,7 @@ function accept(list) {
     if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'project', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.dup) { const b = store.set(it.id, { state: 'dropped', dupOf: s.dup }); if (b) backs.push(() => store.set(it.id, b)); }
     if (s.add) {
-      const made = s.add.map((t, i) => { const o = C.parse(String(t), today, model); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, later: i > 0 && !!it, week: i > 0 && it ? '' : wk, src: 'claude' }); });
+      const made = s.add.map((t, i) => { const o = C.parse(String(t), today, model); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !!o.must || (!i && !!it?.must), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, src: 'claude' }); });
       backs.push(() => made.forEach(m => store.set(m.id, { state: 'dropped' })));
       if (it) { const b = store.set(it.id, { state: 'done', split: true, doneAt: today }); if (b) backs.push(() => store.set(it.id, b)); }
     }
@@ -239,7 +262,7 @@ function stuck() {
   if (it) out.push(el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, it.repeat ? `Missed ${it.missed} times in a row.` : `Carried over for ${it.carried} weeks.`), el('div', { className: 'acts' }, it.repeat ? [
     act('Keep it', () => change(it.id, { missed: 0 }, 'Kept')), act('Less often', () => change(it.id, { repeat: it.repeat === 'weekly' ? 'monthly' : 'yearly', missed: 0 }, 'Now less often'))] : [
     act('Smaller first step', () => { change(it.id, { asked: it.carried }); edit(it.id, true); }), act('Keep it', () => change(it.id, { asked: it.carried }, 'Kept'))],
-    act('Later', () => change(it.id, { later: true, week: '', carried: 0, missed: 0 }, 'Back in Plan', 'to_later')), act('Delete', () => remove(it)))));
+    act('Later', () => change(it.id, { later: true, week: '', carried: 0, missed: 0 }, 'Back in Plan', 'to_later')), act('Delete', () => drop(it)))));
   return out;
 }
 
@@ -297,7 +320,7 @@ function planning() {
     box.replaceChildren(...stuck(), g, olds.length ? el('div', { className: 'card' }, el('h2', {}, 'Still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)), el('div', { className: 'pair' },
       act('This week', () => plan(x, '', { looked: wk })), act('Keep', () => change(x.id, { looked: wk }, null, 'old_kept')), act('Delete', () => change(x.id, { state: 'dropped', looked: wk }, 'Deleted', 'old_dropped')))))) : '');
   }
-  body(); return [f, box];
+  ui.body = body; body(); return [f, box];
 }
 
 // --- done: everything finished, newest first ---
@@ -305,11 +328,15 @@ function history() {
   const by = new Map(), l = all().filter(x => x.state === 'done' && !x.split && shown(x));
   for (const x of l) { const k = x.doneAt ? C.monday(x.doneAt) : ''; (by.get(k) || by.set(k, []).get(k)).push(x); }
   const weeks = [...by].sort((a, b) => b[0].localeCompare(a[0])), max = ui.open.older ? 999 : 8, wk = C.monday(today);
-  if (!l.length) return [el('p', { className: 'small' }, 'Tasks you finish will show up here.')];
   const name = k => (!k ? 'No date' : k === wk ? 'This week' : k === C.addDays(wk, -7) ? 'Last week' : `${niceDate(k)} – ${niceDate(C.addDays(k, 6))}${k.slice(0, 4) !== today.slice(0, 4) ? ' ' + k.slice(0, 4) : ''}`);
   const out = weeks.slice(0, max).map(([k, items]) => el('section', { className: 'past-week' }, el('h2', {}, name(k), el('span', { className: 'n' }, String(items.length))),
-    items.sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') || byOrder(b, a)).map((x, i) => { const r = doneRow(x), d = x.doneAt; r.append(el('span', { className: 'meta' }, d && (!i || items[i - 1].doneAt !== d) ? `${dayName(d)} ${+d.slice(8)}` : '')); return r; })));
+    items.sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') || byOrder(b, a)).map((x, i) => { const d = x.doneAt; return doneRow(x, d && (!i || items[i - 1].doneAt !== d) ? `${dayName(d)} ${+d.slice(8)}` : ''); })));
   if (weeks.length > max) out.push(el('button', { className: 'fold', onclick: () => { ui.open.older = true; render(); } }, 'Show older'));
+  if (!l.length) out.push(el('p', { className: 'small' }, 'Tasks you finish will show up here.'));
+  // Deleted tasks can be put back for a month.
+  const when = x => x.t?.state || 0, gone = all().filter(x => x.state === 'dropped' && x.src !== 'undone' && shown(x) && when(x) > Date.now() - 2592e6).sort((a, b) => when(b) - when(a)), openGone = ui.open.gone;
+  if (gone.length) out.push(el('section', { className: 'deleted' }, el('button', { className: 'fold', ariaExpanded: String(!!openGone), onclick: () => { ui.open.gone = !openGone; render(); } }, openGone ? 'Hide deleted' : `Deleted (${gone.length})`),
+    openGone && gone.map(x => el('div', { className: 'row' }, el('span', { className: 'name' }, label(x)), act('Put back', () => restore(x))))));
   return [el('div', { className: 'history' }, out)];
 }
 
@@ -342,13 +369,13 @@ function edit(id, split) {
       el('div', {}, el('label', { htmlFor: 'e-proj' }, 'Project'), proj), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep)),
     split && [el('label', { htmlFor: 'e-first' }, 'Smaller first step'), first, el('div', { className: 'acts' }, act('Start with this', () => {
       const t = first.value.trim(); if (!t) return first.focus(); dlg.commit = null; dlg.close();
-      const o = C.parse(t, today, model), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), week: wk, src: 'typed' }), b = store.set(id, { later: true, week: '', carried: 0, project: it.project || it.name.toLowerCase() });
+      const o = C.parse(t, today, model), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || !!it.must, week: wk, src: 'typed' }), b = store.set(id, { later: true, week: '', carried: 0, project: it.project || it.name.toLowerCase() });
       store.count('split'); toast('The rest waits in Plan', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
     el('div', { className: 'acts' }, waiting ? act('No longer waiting', go({ state: 'open', check: '', later: false, week: wk }, 'Back in this week')) : [
       act(it.must ? 'Not a must' : 'Must', go({ must: !it.must, later: false, week: wk, fresh: false }, it.must ? 'Not a must' : 'Must this week', 'must')),
-      it.later ? act('This week', go({ later: false, week: wk }, 'Moved to this week', 'to_week'))  : act('Not this week', go({ later: true, week: '', must: false, day: '', time: '', carried: 0 }, 'Back in Plan', 'to_later')),
+      it.later ? act('This week', go({ later: false, week: wk }, 'Moved to this week', 'to_week'))  : act('Not this week', series(it) ? () => { dlg.commit = null; commit(); dlg.close(); skip(store.items.get(id)); } : go({ later: true, week: '', must: false, day: '', time: '', carried: 0 }, 'Back in Plan', 'to_later')),
       act('Waiting', go({ state: 'waiting', check: C.addDays(today, 7), must: false }, 'Check back in a week', 'waiting'))],
-      !split && !waiting && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', go({ state: 'dropped' }, 'Deleted', 'dropped'), 'bad')), el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
+      !split && !waiting && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', () => { dlg.commit = null; commit(); dlg.close(); remove(store.items.get(id)); }, 'bad')), el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   if (split) first.focus(); else dlg.querySelector('.main')?.focus();
 }
 function rename(a) {
@@ -430,7 +457,7 @@ function render() {
   model = C.learn(all()); $('hide').title = $('hide').ariaLabel = ui.hide ? 'Show work' : 'Hide work'; $('hide').setAttribute('aria-pressed', ui.hide);
   for (const s of ['week', 'all', 'done']) $('tab-' + s).toggleAttribute('aria-current', ui.screen === s);
   $('title').textContent = ui.screen === 'week' ? 'This week' : ui.screen === 'all' ? 'Plan' : 'Done';
-  if (document.activeElement?.id === 'find') return;
+  if (document.activeElement?.id === 'find' && ui.screen === 'all') return ui.body(); // the search box stays, so the keyboard does too
   const y = scrollY, ny = document.querySelector('.now')?.scrollTop; main.replaceChildren(...(ui.screen === 'week' ? week() : ui.screen === 'all' ? planning() : history())); if (scrollY !== y) scrollTo(0, y); if (ny) { const n = document.querySelector('.now'); if (n) n.scrollTop = ny; }
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
 }
@@ -438,7 +465,9 @@ function newDay() {
   today = C.iso(new Date()); if (!store.items.size) return;
   for (const it of all()) { const p = C.roll(it, today); if (p) { store.set(it.id, p); if (p.carried) store.count('carried'); if (p.missed) store.count('missed'); } }
 }
-const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); ui.edit = null; document.activeElement?.blur(); scrollTo(0, 0); render(); };
+const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); ui.edit = null; document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
+// On a wide screen the week opens at today, with the days before it one scroll up.
+function toToday() { const t = ui.screen === 'week' && innerWidth >= 1000 && document.querySelector('.today'), y = t ? t.getBoundingClientRect().top : 0; if (y > innerHeight * .45) scrollBy(0, y - 90); }
 $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all'); $('tab-done').onclick = () => go('done'); $('more').onclick = more;
 $('hide').onclick = () => { ui.hide = !ui.hide; try { localStorage.setItem('tasks.hide', ui.hide ? '1' : '0'); } catch {} store.count('hide_work'); render(); };
 addEventListener('keydown', e => {
@@ -449,7 +478,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sto
 addEventListener('pagehide', () => store.flush());
 setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 60000);
 
-newDay(); render(); store.count('opened');
+newDay(); render(); toToday(); store.count('opened');
 window.claude?.hot?.snapshot(() => ({ v: input.value })); window.claude?.hot?.ready?.(d => { if (d?.v && !input.value) { input.value = d.v; guess(); } });
 if (window.claude?.use) claudeRemote(store).then(r => { if (r) store.connect(r); });
 else { const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
