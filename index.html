@@ -24,12 +24,12 @@
 <main id="main"></main>
 <button id="plus" aria-label="Add a task" title="Add a task, or just start typing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <form id="add" autocomplete="off">
-  <div id="match"></div>
-  <div id="guess" aria-live="polite"></div>
   <div class="box">
     <textarea id="input" rows="1" placeholder="Type anything, or paste a list" aria-label="Add tasks" enterkeyhint="done" autocapitalize="off"></textarea>
     <button id="go" aria-label="Add"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
+  <div id="guess" aria-live="polite"></div>
+  <div id="match"></div>
 </form>
 <div id="toast" role="status"></div>
 <dialog id="dlg"></dialog>
