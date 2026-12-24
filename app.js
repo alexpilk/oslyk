@@ -105,6 +105,10 @@ function guess() {
     o.state === 'waiting' ? 'check back ' + niceDate(o.check) : o.later ? 'later' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
     o.repeat, !o.meeting && size(o)].filter(Boolean).join(' · ');
 }
+// The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
+function adding(on) { document.body.classList.toggle('adding', on); if (on) input.focus(); else input.blur(); }
+$('plus').onclick = () => adding(true);
+input.addEventListener('blur', e => { if (!input.value.trim() && !$('add').contains(e.relatedTarget)) adding(false); });
 input.addEventListener('input', () => { $('toast').classList.remove('on'); guess(); });
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
 $('add').addEventListener('submit', e => { e.preventDefault(); submit(); });
@@ -439,14 +443,13 @@ $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all')
 $('hide').onclick = () => { ui.hide = !ui.hide; try { localStorage.setItem('tasks.hide', ui.hide ? '1' : '0'); } catch {} store.count('hide_work'); render(); };
 addEventListener('keydown', e => {
   if (dlg.open || e.metaKey || e.ctrlKey || e.altKey) { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && undo && document.activeElement !== input) { e.preventDefault(); doUndo(); } return; }
-  if (e.key === 'Escape') input.blur(); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '1') go('week'); else if (e.key === '2') go('all'); else if (e.key === '3') go('done'); else if (e.key === '/' ) { e.preventDefault(); input.focus(); } }
+  if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '1') go('week'); else if (e.key === '2') go('all'); else if (e.key === '3') go('done'); else if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^\p{L}$/u.test(e.key)) adding(true); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } opened = performance.now(); openedAt = Date.now(); store.count('opened'); newDay(); render(); });
 addEventListener('pagehide', () => store.flush());
 setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 60000);
 
 newDay(); render(); store.count('opened');
-if (matchMedia('(hover:hover)').matches) input.focus();
 window.claude?.hot?.snapshot(() => ({ v: input.value })); window.claude?.hot?.ready?.(d => { if (d?.v && !input.value) { input.value = d.v; guess(); } });
 if (window.claude?.use) claudeRemote(store).then(r => { if (r) store.connect(r); });
 else { const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
