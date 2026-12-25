@@ -210,6 +210,8 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .past h2,.past h2 b{color:var(--dim)}.weekend{background:var(--rest)}.past-days span{margin-left:2px}
 .over{background:light-dark(#fff3cc,#33301f);border-radius:0}
 .by{font:700 16px/1.2 var(--font);color:var(--dim)}h3{font-size:15px;font-weight:700}
+/* what comes from the calendar stands on a soft blue ground; yellow stays for what needs a look */
+.event:not(.done,.swipe){--cal:light-dark(#2b5f96,#9cc4ee);--fill:light-dark(#fff,#33475c);background:light-dark(#e6f0fb,#1d2c3c);border-radius:8px;margin:2px -8px;padding-inline:8px}.event:not(.done,.gone) .meta{color:var(--cal)}
 /* a task opened */
 .edit{background:var(--raise);border-radius:14px;padding:2px 14px 12px;margin:6px -12px;box-shadow:0 0 0 1px light-dark(#1f262d1f,#3d444b),0 10px 30px rgb(10 14 18/.18);--line:light-dark(#dde1e5,#3a4148)}
 .edit .line{align-items:flex-start}.now .edit{--dim:light-dark(#5d6772,#9ba4ad);--tick:light-dark(#87919b,#6d7781);--fill:light-dark(#eef0f2,#353b42)}.edit{--fill:light-dark(#eef0f2,#353b42)}
