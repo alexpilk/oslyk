@@ -43,7 +43,32 @@ const anyDay = (l = all()) => l.filter(x => inWeek(x) && !inDump(x) && (!x.day |
 const doneOn = d => all().filter(x => x.state === 'done' && x.doneAt === d && !x.split && shown(x)).sort(byOrder);
 // Meetings from the calendars chosen in ••• › Calendar. One that was also typed in shows up once.
 const eventOf = e => ({ ...e, ev: true, tag: C.TAGS[e.as] ? e.as : '', area: C.TAGS[e.as] ? 'Work' : e.as });
-const eventsOn = d => (d < today ? [] : store.events.filter(e => e.day === d && !store.setting('hide ' + e.key)).map(eventOf).filter(e => shown(e) && !all().some(x => x.meeting && x.state === 'open' && x.day === d && x.time === e.time && (x.tag ? x.tag === e.tag : C.same(x.name) === C.same(e.name)))));
+const typedToo = e => all().some(x => x.meeting && x.state === 'open' && x.day === e.day && x.time === e.time && (x.tag ? x.tag === e.tag : C.same(x.name) === C.same(e.name)));
+// The same meeting often stands in two calendars. With the same name, start and end it shows once, under a category other than Other when there is one.
+function eventsOn(d) {
+  const out = new Map(); if (d < today) return [];
+  for (const e of store.events.filter(e => e.day === d && !store.setting('hide ' + e.key)).map(eventOf)) {
+    if (!shown(e) || typedToo(e)) continue;
+    const k = JSON.stringify([e.name.trim(), e.time, e.end]), was = out.get(k), keys = [...(was?.keys || []), e.key];
+    out.set(k, { ...(was && (was.area !== 'Other' || e.area === 'Other') ? was : e), keys });
+  }
+  return [...out.values()];
+}
+// Meetings hidden for good, by name: a meeting from two calendars is one line here too.
+function hiddenMeetings() {
+  const by = new Map();
+  for (const [k, name] of store.config) if (String(k).startsWith('hide ') && name) { const e = store.events.find(e => 'hide ' + e.key === k); if (ui.hide && !(e && shown(eventOf(e)))) continue; by.set(name, [...(by.get(name) || []), k]); }
+  return [...by];
+}
+function hideEvent(e) {
+  ui.event = null; e.keys.forEach(k => store.setSetting('hide ' + k, e.name));
+  toast(`Hidden every time: ${e.name}`, () => e.keys.forEach(k => store.setSetting('hide ' + k, '')), ['See hidden', showHidden]); render();
+}
+function showHidden() {
+  const l = hiddenMeetings();
+  show(el('h2', {}, 'Hidden meetings'), el('p', { className: 'small' }, l.length ? 'They are still in your calendar. The app just doesn’t show them.' : 'Nothing is hidden.'),
+    l.map(([name, keys]) => el('div', { className: 'hidden-one' }, el('span', {}, name), act('Show again', () => { keys.forEach(k => store.setSetting(k, '')); render(); showHidden(); }))), el('div', { className: 'acts end' }, act('Close', () => dlg.close(), 'main')));
+}
 const REPEAT = { daily: 'every day', weekly: 'every week', monthly: 'every month', yearly: 'every year' };
 const UNIT = { daily: 'days', weekly: 'weeks', monthly: 'months', yearly: 'years' };
 const repeats = x => (x.every > 1 && UNIT[x.repeat] ? `every ${x.every} ${UNIT[x.repeat]}` : REPEAT[x.repeat] || '');
@@ -239,7 +264,7 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 }
 
 // --- rows ---
-const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
+const ICON = { hide: 'M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12 3.5 12M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M5 19 19 5', bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
 const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
@@ -254,7 +279,7 @@ function row(it, opt = {}) {
 function eventRow(e) {
   const gone = e.day === today && e.time && (e.end || e.time) <= clock(), on = ui.event === e.id;
   return el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) }, el('button', { className: 'name', ariaExpanded: String(on), onclick: () => { saveName(); setEdit(); ui.event = on ? null : e.id; render(); } }, named(e, on && (e.time ? `${e.time}–${e.end}, from your calendar` : 'All day, from your calendar'))),
-    on ? act('Hide', () => { ui.event = null; store.setSetting('hide ' + e.key, e.name); toast(`Hidden every time: ${e.name}`, () => store.setSetting('hide ' + e.key, '')); render(); }) : el('span', { className: 'meta' }, e.time));
+    on ? act('Hide', () => hideEvent(e)) : [el('span', { className: 'meta' }, e.time), el('button', { className: 'bin', title: 'Hide every time', ariaLabel: 'Hide ' + e.name, onclick: () => hideEvent(e) }, icon('hide'))]);
 }
 // A finished task: its box is ticked, and unticking it opens the task again.
 const doneRow = (it, meta = '') => {
@@ -347,7 +372,8 @@ function week() {
   // The days before today take one line, until they are asked for.
   const before = daysFrom(wk, 7).filter(d => d < today), finished = before.reduce((n, d) => n + doneOn(d).length, 0), openPast = !!ui.open.past;
   const past = finished > 0 && el('button', { className: 'fold past-days', ariaExpanded: String(openPast), onclick: () => { ui.open.past = !openPast; render(); } }, before.length > 1 ? `${dayName(before[0])} – ${dayName(before.at(-1))}` : dayName(before[0]), el('span', {}, `${finished} done`));
-  return [now, el('div', { className: 'week' }, !wide && s, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
+  return [now, el('div', { className: 'week' }, !wide && s, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day),
+    hiddenMeetings().length > 0 && el('button', { className: 'fold next', onclick: showHidden }, `Hidden meetings (${hiddenMeetings().length})`))];
 }
 // Three old tasks a week, the same three on every device.
 function lookBack() {
@@ -554,7 +580,7 @@ function more() {
     el('div', { className: 'acts' }, act('Fresh start', freshStart),
       act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, (C.TAGS[x.tag] ? C.TAGS[x.tag] + ' ' : '') + x.name, x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } })),
     el('h2', { className: 'part' }, 'Settings'), el('div', { className: 'acts' },
-      window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Calendar', calendarSettings), act('Claude', claudeSettings), act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)]),
+      window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Calendar', calendarSettings), hiddenMeetings().length > 0 && act('Hidden meetings', showHidden), act('Claude', claudeSettings), act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)]),
     el('p', { className: 'small' }, 'Counted today, without any task text: ' + (n || 'nothing yet')), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
 }
 // It empties the week, so it asks first.

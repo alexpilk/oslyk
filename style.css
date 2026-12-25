@@ -34,7 +34,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .week .done .name{color:var(--dim)}.week .done .name span+span{text-decoration:line-through}.done .emo{opacity:.55}.gone .name,.gone .meta{color:var(--dim)}
 .meta{color:var(--dim);font-size:14px;margin-left:10px;text-align:right;font-variant-numeric:tabular-nums;max-width:40%}.meta:empty{display:none}
 .bin{flex:none;width:44px;height:44px;margin-right:-11px;display:none;place-items:center;color:var(--dim)}.bin:hover{color:var(--bad)}
-@media(hover:hover){.bin{display:grid;opacity:0}.row:hover .bin,.bin:focus-visible,.edit .bin{opacity:1}}
+@media(hover:hover){.bin{display:grid;opacity:0}.row:hover .bin,.bin:focus-visible,.edit .bin{opacity:1}.event .bin:hover{color:inherit}}
 .swipe{background:#1c8a5c;border-radius:12px}.swipe.left{background:#c2362d}.swipe>*{transform:translateX(var(--dx));opacity:.25}.swipe::after{content:"Done";position:absolute;left:14px;color:#fff;font-weight:600;opacity:.6}.swipe.left::after{content:"Delete";left:auto;right:14px}.swipe.far::after{opacity:1}
 
 /* a task opened where it stands */
@@ -148,6 +148,7 @@ dialog input,dialog select,dialog textarea{width:100%;min-height:46px;border:0;b
 dialog .check{display:flex;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:18px}dialog .check input{width:22px;min-height:22px;margin:0;flex:none}
 dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:6px}.cal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .end .gap{flex:1}.part{margin-top:18px;border-top:1px solid var(--fill);padding-top:8px}[hidden]{display:none!important}
+.hidden-one{display:flex;align-items:center;gap:10px;padding:5px 0}.hidden-one span{flex:1;overflow-wrap:anywhere}
 .steps{padding-left:22px;margin:0}.steps li{margin:10px 0}
 
 @media(max-width:639px){.area .meta{display:none}}
