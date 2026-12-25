@@ -267,7 +267,7 @@ function mirror_(meets, today, app) {
     }
     if (!w) return; write(id, w, l);
     for (let k = 1; k < (it.time ? AHEAD[it.repeat] || 1 : 1); k++) {
-      const d = later_(it.day, it.repeat, k), key = id + '@' + d, c = link.get(key); link.delete(key);
+      const d = later_(it.day, it.repeat, k * (it.every || 1)), key = id + '@' + d, c = link.get(key); link.delete(key);
       if (c && (c.was === 'gone' || !event(c.event))) keep.set(key, { event: c.event, was: 'gone' }); else write(key, Object.assign({}, w, { day: d }), c);
     }
   });
