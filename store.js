@@ -110,9 +110,9 @@ function sheetRemote(store, url, key) {
       if (items.some(onCalendar)) store.calendarAt = 0;
       if (store.can.calendar) remote.calendar();
     },
-    // Apart from the sync, because Google takes a few seconds: at most every ten minutes, or right after a change that belongs in the calendar.
+    // Apart from the sync, because Google takes a few seconds: at most every two minutes, when you come back to the app, or right after a change that belongs in the calendar.
     async calendar() {
-      if (store.calendarBusy || Date.now() - (store.calendarAt || 0) < 600000) return;
+      if (store.calendarBusy || Date.now() - (store.calendarAt || 0) < 120000) return;
       store.calendarBusy = true; store.calendarAt = Date.now();
       try {
         const j = await call({ action: 'calendar', app: location.origin + location.pathname }); store.calendarError = j.failed ? 'Some calendars didn’t answer.' : '';
@@ -127,6 +127,8 @@ function sheetRemote(store, url, key) {
     suggestion: s => call({ action: 'suggestion', id: s.id, state: s.state }),
   };
   const poll = () => { if (!document.hidden) store.push(0); };
-  document.addEventListener('visibilitychange', poll); addEventListener('online', poll); setInterval(poll, 30000);
+  // Coming back, often straight from Google Calendar, asks for the meetings again, unless that was seconds ago.
+  const back = () => { if (!document.hidden && Date.now() - (store.calendarAt || 0) > 15000) store.calendarAt = 0; poll(); };
+  document.addEventListener('visibilitychange', back); addEventListener('online', back); setInterval(poll, 30000);
   return remote;
 }
