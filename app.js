@@ -27,7 +27,9 @@ const HUE = { Work: 250, Home: 155, Errands: 60, Money: 195, Health: 22, Music: 
 const tint = a => { if (!a || a === 'Other') return '--h:250;--k:.15'; let h = 7; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `--h:${HUE[a] ?? h % 360};--k:1`; };
 const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short' });
 const niceDate = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const areas = () => { const s = new Set(C.AREAS.slice(0, -1)); all().forEach(i => i.area && s.add(i.area)); s.add('Other'); return [...s]; };
+const areas = () => { const s = new Set(C.AREAS.slice(0, -1)); all().forEach(i => i.area && i.src !== 'undone' && s.add(i.area)); s.add('Other'); return [...s]; };
+// A category you add yourself is kept as an item of its own, with the state “area”, so that it reaches every device and stays while it is empty.
+const ownArea = a => all().find(x => x.state === 'area' && x.area === a);
 
 // --- the four steps: every open task stands on exactly one ---
 // Must and This week are in the week, Someday and Buried only in Plan. They are read from the fields `later`, `must` and `pri`; a day says when, not how important.
@@ -276,7 +278,7 @@ function matches(v) {
   const q = C.same(v.trim().replace(C.codeStart(), '')), box = $('match'); box.replaceChildren();
   if (q.length < 2 || v.includes('\n')) return;
   const ws = q.split(' '), seen = new Set(), wk = C.monday(today);
-  const hits = all().filter(x => shown(x) && x.state !== 'dropped' && !x.meeting).map(x => ({ x, n: C.same(x.name) })).filter(({ n }) => n !== q && ws.every(w => (' ' + n).includes(' ' + w)))
+  const hits = all().filter(x => shown(x) && x.state !== 'dropped' && x.state !== 'area' && !x.meeting).map(x => ({ x, n: C.same(x.name) })).filter(({ n }) => n !== q && ws.every(w => (' ' + n).includes(' ' + w)))
     .sort((a, b) => (a.x.state === 'done') - (b.x.state === 'done') || !a.n.startsWith(q) - !b.n.startsWith(q) || b.x.created - a.x.created).filter(({ n }) => !seen.has(n) && seen.add(n)).slice(0, 3);
   for (const { x } of hits) {
     const where = x.state === 'done' ? 'again' : x.state === 'waiting' ? 'follow-up' : STEP[stepOf(x)].toLowerCase();
@@ -398,7 +400,7 @@ function howPart(it, now) {
 }
 
 const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), el('button', { type: 'button', className: 'shut', title: 'Close', ariaLabel: 'Close', onclick: close }, icon('fold')));
-const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); setArea(now(), a); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)));
+const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); if (a !== '+') return setArea(now(), a); e.target.value = it.area; newArea(n => setArea(now(), n)); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)), el('option', { value: '+' }, 'New category…'));
 const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null) ?? render();
 // The four steps as buttons, the highest first. A repeat stays in the week, so it has only two.
 const ladder = (it, on, pick) => el('div', { className: 'ladder', role: 'group', ariaLabel: 'How important' }, STEPS.filter((s, i) => i > 1 || !series(it)).reverse().map(s => el('button', { type: 'button', className: 'act', 'data-step': s, ariaPressed: String(s === on), onclick: () => pick(s) }, s === 'must' ? '🔥 Must' : STEP[s])));
@@ -419,7 +421,7 @@ function editor(it) {
     el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
       !waiting && (series(it) ? act('Skip once', () => toPlan(now())) : !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up')),
       !sorting && areaPick(it, now)),
-    sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a))),
+    sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a)), el('button', { className: 'cat', style: tint(''), onclick: () => { now(); newArea(n => setArea(now(), n)); } }, '+ New')),
     el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
       act(next ? 'Next' : 'Done', () => { const x = now(); if (next) { nextUp(x); render(); } else close(); }, 'main')));
   r.dataset.id = it.id; return r;
@@ -431,7 +433,7 @@ function doneEditor(it) {
     el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }), act('Open again', () => { const x = now(); setEdit(); reopen(x); }), act('Done', close, 'main')));
   r.dataset.id = it.id; return r;
 }
-document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.classList?.contains('name'))) close(); });
+document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.id === 'dlg' || n.classList?.contains('name'))) close(); });
 const act = (text, fn, cls = '') => el('button', { className: 'act ' + cls, type: 'button', onclick: fn }, text);
 function foldList(key, items, max, make) {
   const open = ui.open[key] || items.length <= max + 1, out = (open ? items : items.slice(0, max)).map(make);
@@ -557,20 +559,20 @@ function planning() {
   function body() {
     const q = ui.find.toLowerCase().trim(), top = picked(laid());
     if (q) {
-      const hit = all().filter(x => shown(x) && x.state !== 'dropped' && [x.name, x.text, x.project, x.area].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.state === 'done') - (b.state === 'done') || byOrder(a, b));
+      const hit = all().filter(x => shown(x) && x.state !== 'dropped' && x.state !== 'area' && [x.name, x.text, x.project, x.area].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.state === 'done') - (b.state === 'done') || byOrder(a, b));
       box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x)));
       return;
     }
     const g = el('div', { className: 'areas' }), rank = x => (x.later ? 0 : 2);
     for (const a of areas()) {
-      const l = laid().filter(x => x.area === a && shown(x) && x.state === 'open' && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
+      const l = laid().filter(x => x.area === a && shown(x) && x.state === 'open' && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)), mine = ownArea(a); if (!l.length && !(mine && shown(mine))) continue;
       const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, up = l.filter(x => top.has(x.id)).sort((p, q) => !!q.must - !!p.must || (p.day || '9').localeCompare(q.day || '9') || byOrder(p, q)), n = up.length, must = up.filter(isMust), rest = l.filter(x => !top.has(x.id)), on = s => rest.filter(x => x.later && stepOf(x) === s), low = on('buried'), mid = on('someday'), ahead = rest.filter(x => !x.later).sort((p, q) => p.day.localeCompare(q.day));
-      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length))), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
+      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : l.length ? String(l.length) : 'empty')), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
         isOpen && up.length > 0 && el('div', { className: 'first' }, must.length > 0 && [el('h3', {}, '🔥 Must'), must.map(x => choose(x))].flat(), up.length > must.length && [el('h3', {}, 'This week'), up.filter(x => !isMust(x)).map(x => choose(x))].flat()),
         isOpen && ahead.length > 0 && el('div', { className: 'project' }, el('h3', {}, 'On a later day'), foldList('c:' + a, ahead, 3, x => choose(x))), isOpen && mid.length > 0 && el('h3', { className: 'by' }, 'Someday'), isOpen && foldList('a:' + a, mid, 8, x => choose(x)),
-        isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
+        isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category'), isOpen && !l.length && el('button', { className: 'fold rename', onclick: () => removeArea(a) }, 'Remove category')));
     }
-    box.replaceChildren(...stuck(), g);
+    box.replaceChildren(...stuck(), g, el('button', { className: 'fold new-area', onclick: () => newArea(n => { ui.open['area:' + n] = true; render(); box.querySelector(`[data-key="${CSS.escape('area:' + n)}"]`)?.scrollIntoView({ block: 'center' }); }) }, '+ New category'));
   }
   ui.body = body; body(); return [f, box];
 }
@@ -621,6 +623,21 @@ function edit(id) {
       el('div', {}, el('label', {}, 'Size'), el('div', { className: 'step' }, el('button', { type: 'button', ariaLabel: 'Smaller', onclick: () => step(-1) }, '−'), szl, el('button', { type: 'button', ariaLabel: 'Bigger', onclick: () => step(1) }, '+')))),
     el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   dlg.querySelector('.main')?.focus();
+}
+function newArea(then) {
+  const n = el('input', { id: 'n-name', maxLength: 40, placeholder: 'e.g. Garden', ariaLabel: 'Name of the new category', enterKeyHint: 'done' });
+  const add = () => {
+    const v = n.value.trim().replace(/\s+/g, ' '); if (!v) return n.focus(); dlg.close();
+    const a = areas().find(x => x.toLowerCase() === v.toLowerCase()) || v; // one you already have is used as it is
+    const made = !ownArea(a) && store.add({ name: a, text: a, area: a, tag: '', state: 'area', src: 'area' });
+    if (made) toast(`Added ${emo(made)} ${a}`, () => store.set(made.id, { state: 'dropped', src: 'undone' })); then(a);
+  };
+  n.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } };
+  show(el('h2', {}, 'New category'), n, el('div', { className: 'acts end' }, act('Cancel', () => dlg.close()), act('Add', add, 'main'))); n.focus();
+}
+function removeArea(a) {
+  const b = all().filter(x => x.state === 'area' && x.area === a).map(x => [x.id, store.set(x.id, { state: 'dropped', src: 'undone' })]);
+  toast(`Removed ${a}`, () => b.forEach(([id, p]) => store.set(id, p))); render();
 }
 function rename(a) {
   const n = el('input', { value: a, id: 'r-name' });
