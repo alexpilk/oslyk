@@ -18,7 +18,10 @@ const inWeek = it => live(it) && C.visible(it, today);
 const byOrder = (a, b) => (a.order ?? a.created) - (b.order ?? b.created);
 // Every task starts with the emoji of its category. A work project has a sign of its own, which stands for Work too.
 const EMOJI = { Work: '💼', Home: '🏠', Errands: '🛒', Money: '💰', Health: '🩺', Music: '🎵', 'Video & posts': '🎬', Fun: '🎉', Other: '📌' };
-const emo = it => (it.tag && C.TAGS[it.tag]) || EMOJI[it.area || 'Other'] || '🏷️';
+// An emoji you chose yourself is kept with the category, in its item with the state “area”.
+let signs = new Map();
+const readSigns = () => { signs = new Map(all().filter(x => x.state === 'area' && x.emoji).map(x => [x.area, x.emoji])); };
+const emo = it => (it.tag && C.TAGS[it.tag]) || signs.get(it.area || 'Other') || EMOJI[it.area || 'Other'] || '🏷️';
 const label = it => emo(it) + ' ' + it.name;
 const named = (it, sub) => [el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('span', {}, it.name, sub && el('small', {}, sub))];
 const size = it => it.size === 30 ? '' : C.SIZE_LABEL[it.size] || ''; // half an hour is the default, so it says nothing
@@ -570,7 +573,7 @@ function planning() {
       g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, el('span', { className: 'emo', ariaHidden: 'true' }, emo({ area: a })), a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : l.length ? String(l.length) : 'empty')), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
         isOpen && up.length > 0 && el('div', { className: 'first' }, must.length > 0 && [el('h3', {}, 'Must'), must.map(x => choose(x))].flat(), up.length > must.length && [el('h3', {}, 'This week'), up.filter(x => !isMust(x)).map(x => choose(x))].flat()),
         isOpen && ahead.length > 0 && el('div', { className: 'project' }, el('h3', {}, 'On a later day'), foldList('c:' + a, ahead, 3, x => choose(x))), isOpen && mid.length > 0 && el('h3', { className: 'by' }, 'Someday'), isOpen && foldList('a:' + a, mid, 8, x => choose(x)),
-        isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category'), isOpen && !l.length && el('button', { className: 'fold rename', onclick: () => removeArea(a) }, 'Remove category')));
+        isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && el('button', { className: 'fold rename', onclick: () => editArea(a) }, 'Edit category'), isOpen && !l.length && el('button', { className: 'fold rename', onclick: () => removeArea(a) }, 'Remove category')));
     }
     box.replaceChildren(...stuck(), g, el('button', { className: 'fold new-area', onclick: () => newArea(n => { ui.open['area:' + n] = true; render(); box.querySelector(`[data-key="${CSS.escape('area:' + n)}"]`)?.scrollIntoView({ block: 'center' }); }) }, '+ New category'));
   }
@@ -624,26 +627,51 @@ function edit(id) {
     el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   dlg.querySelector('.main')?.focus();
 }
+// The name and the emoji of a category. An emoji typed before the name moves to its own box, and `save` gets both.
+const FACE = '\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]?[\\u{E0020}-\\u{E007F}]*', SIGN = `(?:\\p{Regional_Indicator}{2}|[0-9#*]\\uFE0F?\\u20E3|${FACE}(?:\\u200D${FACE})*)`;
+const IDEAS = ['🧹', '🌱', '🎞️', '📷', '✏️', '💻', '📚', '🎨', '🐶', '👥', '🚗', '✈️', '🍳', '🏃', '🎁', '💡'];
+function areaForm(title, a, note, button, save) {
+  const now = a ? emo({ area: a }) : '🏷️', one = new RegExp(SIGN, 'gu'), first = new RegExp(`^\\s*(${SIGN})\\s*`, 'u');
+  const face = el('input', { id: 'n-emoji', value: now, ariaLabel: 'Emoji', autocomplete: 'off', onfocus: () => face.select() }), n = el('input', { id: 'n-name', value: a, disabled: a === 'Work', maxLength: 40, placeholder: 'e.g. Garden', ariaLabel: 'Name of the category', autocomplete: 'off', enterKeyHint: 'done' });
+  const lift = () => { const m = n.value.match(first); if (m) { face.value = m[1]; n.value = n.value.slice(m[0].length); } }; // “🌱 Garden”
+  const done = () => { lift(); const v = n.value.trim().replace(/\s+/g, ' '); if (!v) return n.focus(); const e = face.value.match(one)?.at(-1) || now; dlg.close(); save(v, e, e !== now); };
+  face.oninput = e => { if (!e.isComposing) face.value = face.value.match(one)?.at(-1) || ''; }; // the newest one replaces the old
+  n.oninput = e => { if (!e.isComposing) lift(); };
+  face.onkeydown = n.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } };
+  show(el('h2', {}, title), el('div', { className: 'area-form' }, face, n), el('div', { className: 'ideas', role: 'group', ariaLabel: 'Emoji' }, IDEAS.map(i => el('button', { type: 'button', ariaLabel: 'Use ' + i, onclick: () => { face.value = i; } }, i))),
+    note && el('p', { className: 'small' }, note), el('div', { className: 'acts end' }, act('Cancel', () => dlg.close()), act(button, done, 'main')));
+  if (a !== 'Work' && (!a || !touch.matches)) n.focus(); else dlg.querySelector('.main').focus();
+}
+// Every change made to a category together, so that one Undo takes it all back.
+const putAll = (l, patch) => l.map(x => [x.id, store.set(x.id, typeof patch === 'function' ? patch(x) : patch)]).filter(([, b]) => b);
+const takeBack = b => b.reverse().forEach(([id, p]) => store.set(id, p));
+const markers = a => all().filter(x => x.state === 'area' && x.area === a);
+const areaLike = v => areas().find(x => x.toLowerCase() === v.toLowerCase()); // one you already have is used as it is
+function setSign(a, emoji) {
+  if (ownArea(a)) return putAll(markers(a), { emoji });
+  return [[store.add({ name: a, text: a, area: a, tag: '', state: 'area', src: 'area', emoji }).id, { state: 'dropped', src: 'undone' }]];
+}
 function newArea(then) {
-  const n = el('input', { id: 'n-name', maxLength: 40, placeholder: 'e.g. Garden', ariaLabel: 'Name of the new category', enterKeyHint: 'done' });
-  const add = () => {
-    const v = n.value.trim().replace(/\s+/g, ' '); if (!v) return n.focus(); dlg.close();
-    const a = areas().find(x => x.toLowerCase() === v.toLowerCase()) || v; // one you already have is used as it is
-    const made = !ownArea(a) && store.add({ name: a, text: a, area: a, tag: '', state: 'area', src: 'area' });
-    if (made) toast(`Added ${emo(made)} ${a}`, () => store.set(made.id, { state: 'dropped', src: 'undone' })); then(a);
-  };
-  n.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } };
-  show(el('h2', {}, 'New category'), n, el('div', { className: 'acts end' }, act('Cancel', () => dlg.close()), act('Add', add, 'main'))); n.focus();
+  areaForm('New category', '', '', 'Add', (v, e, chosen) => {
+    const a = areaLike(v) || v, b = chosen || !ownArea(a) ? setSign(a, chosen ? e : signs.get(a) || '') : [];
+    readSigns(); if (b.length) toast(`Added ${emo({ area: a })} ${a}`, () => takeBack(b)); then(a);
+  });
 }
 function removeArea(a) {
   const b = all().filter(x => x.state === 'area' && x.area === a).map(x => [x.id, store.set(x.id, { state: 'dropped', src: 'undone' })]);
   toast(`Removed ${a}`, () => b.forEach(([id, p]) => store.set(id, p))); render();
 }
-function rename(a) {
-  const n = el('input', { value: a, id: 'r-name' });
-  show(el('h2', {}, 'Rename category'), n, el('p', { className: 'small' }, 'Use the name of another category to merge the two.'), el('div', { className: 'acts' }, act('Save', () => {
-    const v = n.value.trim(); dlg.close(); if (!v || v === a) return; const b = all().filter(x => x.area === a).map(x => [x.id, store.set(x.id, { area: v })]);
-    toast(`${a} is now ${v}`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); }, 'main'), act('Cancel', () => dlg.close())));
+function editArea(a) {
+  areaForm('Edit category', a, a === 'Work' ? 'Work projects keep their own signs.' : 'Use the name of another category to merge the two.', 'Save', (v, e, chosen) => {
+    const other = v !== a && areaLike(v) !== a && areaLike(v), to = other || v, b = [];
+    if (to !== a) {
+      if (other) b.push(...putAll(markers(a), { state: 'dropped', src: 'undone' })); // the other one keeps its emoji, unless a new one was chosen
+      b.push(...putAll(all().filter(x => x.area === a), x => (x.state === 'area' ? { area: to, name: to, text: to } : { area: to })));
+      ui.open['area:' + to] = ui.open['area:' + a] ?? innerWidth >= 1000;
+    }
+    if (chosen || (to !== a && !other && EMOJI[a])) b.push(...setSign(to, e));
+    readSigns(); if (b.length) toast(to !== a ? `${a} is now ${emo({ area: to })} ${to}` : `Saved ${emo({ area: a })} ${a}`, () => takeBack(b)); render();
+  });
 }
 function more() {
   const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status], hidden = hiddenMeetings().length;
@@ -754,7 +782,7 @@ function render() {
   // Changes from other devices must not take away a name that is being typed.
   const typed = document.activeElement?.id === 'name' ? document.activeElement : null, caret = typed?.selectionStart; if (typed && ui.edit === typed.dataset.id && typed.value.trim() !== store.items.get(ui.edit)?.name) return;
   if (document.activeElement?.matches('#when, .area-pick, .how')) return; // nor close a picker, or an answer to Claude
-  model = C.learn(all()); $('hide').title = $('hide').ariaLabel = ui.hide ? 'Show work' : 'Hide work'; $('hide').setAttribute('aria-pressed', ui.hide);
+  readSigns(); model = C.learn(all()); $('hide').title = $('hide').ariaLabel = ui.hide ? 'Show work' : 'Hide work'; $('hide').setAttribute('aria-pressed', ui.hide);
   for (const s of ['week', 'all', 'done']) $('tab-' + s).toggleAttribute('aria-current', ui.screen === s);
   $('title').textContent = ui.screen === 'week' ? 'This week' : ui.screen === 'all' ? 'Plan' : 'Done';
   if (document.activeElement?.id === 'find' && ui.screen === 'all') { ui.body(); if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); } return; } // the search box stays, so the keyboard does too
