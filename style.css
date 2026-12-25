@@ -106,7 +106,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 
 .rank{flex:none;height:44px;display:grid;place-items:center;color:var(--dim)}.rank:hover,.rank:focus-visible{opacity:1}.rank:disabled{visibility:hidden}
 /* in the week the arrows stand before the time, so that the times stay in one line */
-:is(.week,.now) .rank{order:1}:is(.week,.now) .row:not(.edit)>.meta{order:2}:is(.week,.now) .row:not(.edit)>.bin{order:3}
+:is(.week,.now) .rank{order:1}:is(.week,.now) .row:not(.edit)>.meta{order:2}
 @media(hover:hover){:is(.week,.now) .rank{opacity:0}:is(.week,.now) .row:hover .rank{opacity:.7}:is(.week,.now) .row .rank:is(:hover,:focus-visible){opacity:1}}
 .ladder{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin-top:8px}.ladder .act{padding:0 4px;white-space:nowrap}dialog .ladder{margin-top:16px}
 .meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}
@@ -263,6 +263,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px!important;back
  #toast{bottom:24px}
 }
 @media(hover:hover){.row{min-height:40px}.row .tick{height:40px}.name{padding:9px 0 8px}.meta{padding-top:10px}.rank{height:40px}
- .row:not(.edit)>.bin{position:absolute;left:100%;top:0;width:32px;height:40px;margin:0}
+ /* the bin joins the arrows, so that the time or size keeps its place at the edge */
+ .row:not(.edit)>:is(.rank,.bin){order:1}.row:not(.edit)>.meta{order:2}.row:not(.edit)>.bin{width:32px;height:40px;margin:0}
  .area .rank{opacity:0;order:1}.area .row:not(.edit)>.meta{order:2}.area .row:hover .rank,.area .rank:focus-visible{opacity:.75}
  .toggle{flex:0 1 auto}.toggle::after{margin-left:4px}.toggle+.plus-here{margin-left:auto!important}}
