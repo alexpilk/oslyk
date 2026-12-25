@@ -40,11 +40,12 @@ const Donkey = (() => {
   const busy = () => document.hidden || document.querySelector('dialog[open], .edit, .quick, .adding, .dragging');
 
   // --- where he can stand ---
-  // A ground is a line to stand on: the end of a section, the top of a category in Plan, or the edge of the screen below the last thing on it.
+  // A ground is a line to stand on: the end of a section, a category in Plan, or the edge of the screen below the last thing on it.
   function grounds() {
     const out = [], add = (n, key, y, top) => { const r = n.getBoundingClientRect(); out.push({ key, y: r[y], top: top ?? r.top, left: r.left + 14, right: r.right - 14 }); };
     document.querySelectorAll('.week>.day, .week>.follow, .week>.past-days, .summary').forEach(n => add(n, n.dataset.drop || n.className.split(' ').slice(0, 2).join(' ') + (n.querySelector('h2 b')?.textContent || ''), 'bottom'));
-    document.querySelectorAll('.area h2').forEach(n => add(n, 'area ' + n.textContent, 'top', -1e4));
+    // In Plan: the rule under a closed category, or the coloured ground of an open one.
+    document.querySelectorAll('.area').forEach(n => { const h = n.querySelector('h2'), f = n.querySelector('.first'), key = 'area ' + h.textContent; if (f) add(f, key, 'top', -1e4); else if (!h.nextElementSibling) add(h, key, 'bottom'); });
     out.push({ key: 'edge', y: innerHeight, top: 0, left: 14, right: innerWidth - 14, edge: true }); return out;
   }
   // Everything on the screen that he must not cover.
@@ -52,7 +53,7 @@ const Donkey = (() => {
     const out = [], put = (r, edge) => { if (r.width && r.bottom > 0 && r.top < innerHeight) out.push({ l: r.left - 8, r: r.right + 8, t: r.top, b: r.bottom, edge }); };
     const main = document.getElementById('main'), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT), range = document.createRange();
     while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); for (const r of range.getClientRects()) put(r); }
-    main.querySelectorAll('.tick, .rank, .event, .card, .act, input, textarea, .chart, .strip, .area h2').forEach(n => put(n.getBoundingClientRect())); if (matchMedia('(hover:none)').matches) main.querySelectorAll('.plus-here').forEach(n => put(n.getBoundingClientRect()));
+    main.querySelectorAll('.tick, .rank, .event, .card, .act, input, textarea, .chart, .strip').forEach(n => put(n.getBoundingClientRect())); main.querySelectorAll('.toggle').forEach(n => { const r = n.getBoundingClientRect(); put({ left: r.right - 26, right: r.right, width: 26, top: r.top, bottom: r.bottom }); }); if (matchMedia('(hover:none)').matches) main.querySelectorAll('.plus-here').forEach(n => put(n.getBoundingClientRect()));
     document.querySelectorAll('#plus, #toast.on, header').forEach(n => put(n.getBoundingClientRect()));
     document.querySelectorAll('.day, .follow, .dump, .area, .past-days, .past-week, .summary').forEach(n => put(n.getBoundingClientRect(), true));
     const p = wide.matches && document.querySelector('.now')?.getBoundingClientRect(); if (p) out.push({ l: p.right - 8, r: p.right + 8, t: 0, b: innerHeight });
