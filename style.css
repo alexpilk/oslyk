@@ -66,7 +66,6 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .now{color:var(--yi);--dim:var(--yd)}
 .now .edit,.now .card{--tick:light-dark(#8794a0,#7a8794);color:var(--ink)}
 .dump h2 .fold{margin-left:auto}
-.load{display:none}
 .fold{color:var(--dim);min-height:44px;text-align:left}
 .small{color:var(--dim)}
 .card{padding:2px 14px;margin:8px 0 0}
@@ -157,7 +156,6 @@ dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:c
  body:not(:has(.week)) header{position:static;width:auto}
  body:not(:has(.week)) main{padding:24px 32px 140px}
  .now{position:fixed;left:0;top:0;bottom:0;width:var(--side);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column}.now>*{flex:none}
- .now .load{display:flex;flex:1 1 0;min-height:0;container-type:size;overflow:hidden;align-items:flex-end;justify-content:flex-end;pointer-events:none}.load img{width:auto;height:min(230px,100cqh - 20px)}@container (max-height:120px){.load img{display:none}}
  .week{margin-left:var(--side)}.any h2{max-width:none}.next{margin-left:48px!important}
  #plus{bottom:24px;right:28px}
  #add{width:var(--side)}.adding main:has(.week){padding-top:0!important}
@@ -191,7 +189,7 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .plus-here{color:var(--dim)}.plus-here svg{stroke-width:1.8}
 /* the panel: yellow holds only what waits to be sorted */
 .now{padding:0;background:none;--must:transparent;--tick:light-dark(#1f262d,#6d7781);--fill:light-dark(#fff8,#343a41);--line:light-dark(#0003,#363c42)}
-.areas~.card,main>div>.card{margin:0}.now>*{padding-inline:var(--g);margin:0}.now>:not(.any,.follow,.load){background:var(--y)}
+.areas~.card,main>div>.card{margin:0}.now>*{padding-inline:var(--g);margin:0}.now>:not(.any,.follow){background:var(--y)}
 .now>.any,.now>.follow{--dim:light-dark(#5d6772,#9ba4ad);--tick:light-dark(#87919b,#6d7781);--fill:light-dark(#edeae1,#2a2f35);--line:light-dark(#e1dccf,#2a2f34);color:var(--ink)}
 .now>.ask{width:100%;border-radius:0}.dump{padding-block:2px 8px}.fold{font:400 16px/1.3 var(--font)}.toggle .emo{font:20px/1 var(--font);width:auto}.icon{font-size:20px;letter-spacing:-1px}
 .card,.now .card{border-radius:0;padding-block:2px 14px;background:var(--y);--dim:var(--yd);--fill:light-dark(#fff8,#343a41);position:relative}
