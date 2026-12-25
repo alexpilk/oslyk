@@ -35,29 +35,30 @@ const Donkey = (() => {
   const RATIO = 833 / 760, still = matchMedia('(prefers-reduced-motion:reduce)'), wide = matchMedia('(min-width:1000px)');
   const box = document.createElement('div'); box.id = 'donkey'; box.ariaHidden = 'true'; box.innerHTML = `<div class="d-duck"><div class="d-turn">${ART}</div></div>`; document.body.append(box);
   const duck = box.firstChild, turn = duck.firstChild, loads = [...box.querySelectorAll('.d-box')], pick = l => l[Math.floor(Math.random() * l.length)];
-  let at = null, x = 0, timer, looking, moves = 0, met = false, due = 0;
+  let at = null, x = 0, timer, looking, moves = 0, met = false, due = 0, seen = scrollY, scrolled = 0, away = 0;
   const now = () => performance.now(), later = ms => { if (due > now() && due <= now() + ms) return; due = now() + ms; after(ms, show); }; // the soonest time he comes back
   const after = (ms, f) => { clearTimeout(timer); timer = setTimeout(f, ms); };
   const quiet = () => document.querySelector('dialog[open], .edit, .quick, .adding, .dragging'); // while you type or sort he stays, but doesn't walk about
 
   // --- where he can stand ---
-  // A ground is a line to stand on: the end of a section, a category in Plan, or the edge of the screen below the last thing on it.
+  // A ground is a line to stand on: the end of a section, a category in Plan, or the end of the page, which on a short page is the edge of the screen.
+  // Places are measured on the screen. Once he stands somewhere, `at.doc` is his place on the page, so scrolling never moves him.
   function grounds() {
     const out = [], add = (n, key, y, top) => { const r = n.getBoundingClientRect(); out.push({ key, y: r[y], top: top ?? r.top, left: r.left + 14, right: r.right - 14 }); };
     document.querySelectorAll('.week>.day, .week>.follow, .week>.past-days, .summary').forEach(n => add(n, n.dataset.drop || n.className.split(' ').slice(0, 2).join(' ') + (n.querySelector('h2 b')?.textContent || ''), 'bottom'));
     // In Plan: the rule under a closed category, or the coloured ground of an open one.
     document.querySelectorAll('.area').forEach(n => { const h = n.querySelector('h2'), f = n.querySelector('.first'), key = 'area ' + h.textContent; if (f) add(f, key, 'top', -1e4); else if (!h.nextElementSibling) add(h, key, 'bottom'); });
-    out.push({ key: 'edge', y: innerHeight, top: 0, left: 14, right: innerWidth - 14, edge: true }); return out;
+    out.push({ key: 'edge', y: Math.max(innerHeight, document.body.getBoundingClientRect().bottom), top: -1e5, left: 14, right: innerWidth - 14, edge: true }); return out;
   }
-  // Everything on the screen that he must not cover.
+  // Everything he must not cover. On `coming` only what is on the screen counts, and also what floats above the page, which later may pass over him.
   function things(coming) {
-    const out = [], put = (r, edge) => { if (r.width && r.bottom > 0 && r.top < innerHeight) out.push({ l: r.left - 8, r: r.right + 8, t: r.top, b: r.bottom, edge }); };
+    const out = [], put = (r, edge) => { if (r.width && (!coming || r.bottom > 0 && r.top < innerHeight)) out.push({ l: r.left - 8, r: r.right + 8, t: r.top, b: r.bottom, edge }); };
     const main = document.getElementById('main'), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT), range = document.createRange();
     while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); for (const r of range.getClientRects()) put(r); }
     main.querySelectorAll('.tick, .rank, .event, .card, .edit, .act, input, textarea, .chart, .strip').forEach(n => put(n.getBoundingClientRect())); main.querySelectorAll('.toggle').forEach(n => { const r = n.getBoundingClientRect(); put({ left: r.right - 26, right: r.right, width: 26, top: r.top, bottom: r.bottom }); }); if (matchMedia('(hover:none)').matches) main.querySelectorAll('.plus-here').forEach(n => put(n.getBoundingClientRect()));
-    document.querySelectorAll(coming ? '#plus, #toast.on, header, .adding #add' : '#plus, header').forEach(n => put(n.getBoundingClientRect()));
+    if (coming) document.querySelectorAll('#plus, #toast.on, header, .adding #add').forEach(n => put(n.getBoundingClientRect()));
     document.querySelectorAll('.day, .follow, .dump, .area, .past-days, .past-week, .summary').forEach(n => put(n.getBoundingClientRect(), true));
-    const p = wide.matches && document.querySelector('.now')?.getBoundingClientRect(); if (p) out.push({ l: p.right - 8, r: p.right + 8, t: 0, b: innerHeight });
+    const p = wide.matches && document.querySelector('.now')?.getBoundingClientRect(); if (p) out.push({ l: document.body.getBoundingClientRect().height > innerHeight + 1 ? -1e5 : p.right - 8, r: p.right + 8, t: -1e5, b: 1e5 }); // the panel stands still while the week scrolls
     return out;
   }
   function gaps(g, h, all) { // the free stretches of a ground, for a donkey of this height
@@ -68,7 +69,7 @@ const Donkey = (() => {
   function places(coming) {
     const all = things(coming), out = [], bar = document.querySelector('header').getBoundingClientRect(), low = bar.width > innerWidth * .9 && bar.bottom > 0 ? bar.bottom : 0;
     for (const g of grounds()) for (const h of g.edge ? (wide.matches ? [150, 116, 92, 72] : [92, 64]) : wide.matches ? [92, 74, 58] : [66, 54, 46]) {
-      if (g.y > innerHeight || g.y - h < Math.max(low, g.top)) continue;
+      if (g.y - h < g.top || coming && (g.y > innerHeight + 1 || g.y - h < low)) continue;
       const l = gaps(g, h, all); if (l.length) { l.forEach(([a, b]) => out.push({ ...g, h, a, b })); break; }
     }
     return out;
@@ -76,17 +77,30 @@ const Donkey = (() => {
 
   // --- moving ---
   const crisp = n => Math.round(n * devicePixelRatio) / devicePixelRatio; // between two pixels he would look blurred
-  const put = () => { at.scroll = scrollY; x = crisp(x); box.style.transform = `translate(${x}px, ${crisp(at.y + scrollY - at.h)}px)`; };
+  const put = () => { x = crisp(x); box.style.transform = `translate(${x}px, ${crisp(at.doc - at.h)}px)`; };
+  const inView = y => y > 60 && y - at.h * .8 < innerHeight; // y: where his feet are on the screen
   const pose = (...c) => { box.classList.remove('walk', 'eat', 'nap', 'hop', 'ear', 'tail', 'blink', 'jump'); if (c.length) { void box.offsetWidth; box.classList.add(...c); } };
   function show() {
-    if (document.hidden) return; if (at) return act();
+    if (document.hidden) return; if (at) return act(); if (now() - scrolled < 700) return later(700); // not while the page is moving
     const l = places(true); if (!l.length) return later(6000);
     const best = Math.max(...l.map(p => p.h)), p = pick(l.filter(p => p.h >= best * .7)), w = Math.round(p.h * RATIO);
-    at = p; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose(); duck.style.transition = 'none'; box.classList.remove('faded'); void box.offsetWidth; duck.style.transition = '';
+    at = p; at.doc = p.y + scrollY; seen = scrollY; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose(); duck.style.transition = 'none'; box.classList.remove('faded'); void box.offsetWidth; duck.style.transition = '';
     box.style.width = w + 'px'; box.style.height = p.h + 'px'; box.style.transition = 'none'; box.style.setProperty('--ln', Math.max(6.5, 640 / p.h)); turn.classList.toggle('left', x + w / 2 > (p.a + p.b) / 2); put();
     void box.offsetWidth; box.classList.add('up'); if (!still.matches) after(2500, act);
   }
-  function hide(again = 1500, fade) { met = false; box.classList.remove('met'); if (at) { freeze(); at = null; due = 0; clearTimeout(timer); box.classList.toggle('faded', !!fade); box.classList.remove('up'); pose(); } later(again); }
+  // He ducks behind his line, or, when there is no line any more, shrinks away right where he was on the screen, however the page has moved under him.
+  function hide(again = 1500, gone) {
+    if (at) {
+      freeze(); const y = crisp(at.doc - at.h - seen); if (gone) box.style.transition = 'none'; met = false; at = null; due = 0; clearTimeout(timer); clearTimeout(away); away = 0; pose();
+      box.classList.toggle('faded', !!gone); if (gone) box.style.transform = `translate(${x}px, ${y}px)`; box.classList.remove('up', 'met');
+    }
+    later(again);
+  }
+  // Out of sight he waits where he is. After a while he comes over to the part you are looking at.
+  function wait() {
+    const out = at && !inView(at.doc - scrollY); if (!out) { clearTimeout(away); away = 0; return; }
+    if (!away) away = setTimeout(() => { away = 0; if (at && !inView(at.doc - scrollY)) hide(500); }, 17000);
+  }
   function freeze() { // stop where he is, in the middle of a walk
     if (!box.classList.contains('walk')) return; x = new DOMMatrix(getComputedStyle(box).transform).e; box.style.transition = 'none'; put();
   }
@@ -97,7 +111,7 @@ const Donkey = (() => {
   const idle = () => { pose(); after(3000 + Math.random() * 6000, act); };
   const eat = () => { pose('eat'); after(6000, idle); };
   function act() {
-    if (!at || met || still.matches || document.hidden) return; if (quiet()) { pose(pick(['ear', 'tail', 'blink'])); return after(4000 + Math.random() * 5000, act); } if (++moves > 9) return hide();
+    if (!at || met || still.matches || document.hidden) return; if (quiet()) { pose(pick(['ear', 'tail', 'blink'])); return after(4000 + Math.random() * 5000, act); } if (!inView(at.doc - scrollY)) return after(3000, act); if (++moves > 9) return hide();
     const w = at.h * RATIO, room = at.b - at.a - w, r = Math.random();
     if (r < .4 && room > w * .4) return walk(at.a + Math.random() * room);
     if (r < .55) return eat();
@@ -107,22 +121,27 @@ const Donkey = (() => {
 
   // --- what the app tells him ---
   const same = () => at && grounds().find(g => g.key === at.key);
-  // The page was drawn again or scrolled: he goes along with his line, and leaves when something new stands there.
+  // The page was drawn again: he goes along with his line. When the line is gone, or went out of sight while he was in sight, he leaves.
   function look(drawn) {
-    const g = same(); if (at && g && !at.edge && g.y !== at.y) { freeze(); at.y = g.y; box.style.transition = 'none'; put(); }
-    if (at && drawn) { if (!g) hide(450, true); else check(); } // his line is gone, as on another screen: he fades at once and soon comes up on a new one
-    clearTimeout(looking); looking = setTimeout(check, 350);
+    const g = same();
+    if (at && drawn) {
+      const was = inView(at.doc - seen); if (!g || was && !inView(g.y)) hide(700, was); else { follow(g); check(); }
+    }
+    seen = scrollY; wait(); clearTimeout(looking); looking = setTimeout(check, 350);
+  }
+  function follow(g) {
+    if (Math.abs(g.y + scrollY - at.doc) < .6) return; freeze(); at.doc = g.y + scrollY; pose(); box.style.transition = 'transform .26s cubic-bezier(.3,0,.2,1)'; put(); if (!still.matches) after(3000, act);
   }
   function check() {
     if (!at) return later(1200);
     const w = at.h * RATIO, p = places().find(p => p.key === at.key && p.h >= at.h && x >= p.a - 9 && x + w <= p.b + 9);
-    if (p) { at.a = p.a; at.b = p.b; at.y = p.y; if (scrollY !== at.scroll) freeze(); if (met) put(); else if (!box.classList.contains('walk')) { put(); if (!still.matches) after(4000, act); } } else hide(600);
+    if (!p) return hide(700); at.a = p.a; at.b = p.b; follow(p); wait();
   }
   // The boxes on his back are what is still open today, up to three.
   const load = n => loads.forEach((b, i) => b.classList.toggle('gone', i >= n));
   // A finished task is hay for him. It flies over from where it was ticked.
   function feed(from, party) {
-    if (!at || still.matches) return; freeze(); const w = at.h * RATIO, to = { x: x + w / 2, y: at.y - at.h * .35 }; if (at.y < 0 || at.y > innerHeight) return;
+    if (!at || still.matches) return; const foot = at.doc - scrollY; if (foot < at.h || foot > innerHeight + 1) return; freeze(); const w = at.h * RATIO, to = { x: x + w / 2, y: foot - at.h * .35 };
     turn.classList.toggle('left', from.x < to.x); pose('ear'); after(2e4, act);
     const n = document.createElement('i'), far = Math.hypot(to.x - from.x, to.y - from.y); n.className = 'wisp'; document.body.append(n);
     const mx = (from.x + to.x) / 2, my = Math.min(from.y, to.y) - 30 - far * .18;
@@ -142,9 +161,9 @@ const Donkey = (() => {
     if (!!o === met) return; met = !!o; box.classList.toggle('met', met); if (met) { freeze(); clearTimeout(timer); pose('ear'); } else { gaze.style.transform = ''; idle(); }
   }, { passive: true });
   addEventListener('click', e => { if (over(e)) { freeze(); pose('jump'); after(800, () => (met ? pose() : idle())); } }, { capture: true, passive: true });
-  addEventListener('scroll', () => { if (at?.edge && scrollY !== at.scroll) hide(1500); look(); }, { passive: true });
-  document.addEventListener('scroll', e => { if (e.target.classList?.contains('now') && at?.edge) hide(2500); }, { capture: true, passive: true });
-  addEventListener('resize', () => { if (at) hide(2000); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { due = 0; clearTimeout(timer); clearTimeout(looking); } else look(); });
+  addEventListener('scroll', () => { seen = scrollY; scrolled = now(); wait(); }, { passive: true });
+  document.addEventListener('scroll', e => { if (e.target.classList?.contains('now') && at?.edge) look(); }, { capture: true, passive: true });
+  addEventListener('resize', () => look(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { due = 0; clearTimeout(timer); clearTimeout(looking); } else { look(); if (at && !still.matches) after(3000, act); } });
   return { look, load, feed };
 })();

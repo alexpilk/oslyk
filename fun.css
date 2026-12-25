@@ -11,7 +11,9 @@
 #donkey{position:absolute;left:0;top:0;z-index:1;pointer-events:none;clip-path:inset(-70px -30px 0);--out:light-dark(#3c4751,#4b5763);visibility:hidden;transition:visibility 0s .4s}
 #donkey.up{visibility:visible}
 .d-duck{height:100%;transform:translateY(104%);transition:transform .38s cubic-bezier(.5,0,.8,.5)}.up .d-duck{transform:none;transition:transform .55s cubic-bezier(.3,1.4,.5,1)}
-#donkey.faded:not(.up){opacity:0;transition:opacity .18s,visibility 0s .18s!important}#donkey.faded:not(.up) .d-duck{transform:none;transition:none}.d-turn{height:100%}.d-turn.left,.left .d-mark{transform:scaleX(-1)}.d-mark{transform-origin:126px 302px}
+#donkey.faded:not(.up){position:fixed;clip-path:none;transition:visibility 0s .5s!important}
+#donkey.faded:not(.up) .d-duck{transform:none;transition:none;opacity:0;transform-origin:50% 100%;animation:leave .5s ease-in}@keyframes leave{0%{opacity:1;transform:none}28%{opacity:1;transform:translateY(-9%) scale(1.05)}100%{opacity:0;transform:translateY(0) scale(.35)}}
+.d-turn{height:100%}.d-turn.left,.left .d-mark{transform:scaleX(-1)}.d-mark{transform-origin:126px 302px}
 #donkey svg{width:100%;height:100%;stroke:none;overflow:visible}
 .d-skin{fill:light-dark(#8f9da8,#94a2ad)}.d-far{fill:#768491}.d-shade{fill:#758390}.d-dark{fill:var(--out)}.d-pale{fill:#e6ded7}.d-dim{fill:#bcc1c4}
 .d-line{stroke:var(--out);stroke-width:var(--ln,6.5)}.d-mark{stroke:#fff;stroke-width:12}.d-pin{stroke:var(--out);stroke-width:10}.d-bale{fill:#e0ae45}.d-straw{stroke:#b9831d;stroke-width:7}
