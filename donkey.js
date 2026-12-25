@@ -23,7 +23,7 @@ const Donkey = (() => {
 <path class="d-skin" d="M285 240C250 268 234 330 237 380C239 420 254 420 243 442Q236 462 212 469L230 520H330L306 478Q360 512 420 514C500 518 566 486 570 420C570 386 550 372 546 340C540 270 516 226 474 206Q400 160 300 214Z"/>
 <path class="d-line" d="M306 478Q360 512 420 514C500 518 566 486 570 420C570 386 550 372 546 340C540 270 516 226 474 206M285 240Q283 238 281 236"/>
 <path class="d-pale" d="M364 450C366 396 422 366 484 364Q536 364 561 391Q569 406 567 420C562 482 500 514 420 511H402Q364 490 364 450Z"/>
-<g class="d-eyes"><ellipse class="d-dark" cx="362" cy="348" rx="17" ry="20.500"/><ellipse class="d-dark" cx="513" cy="337" rx="14" ry="18"/></g>
+<g class="d-eyes"><g class="d-look"><ellipse class="d-dark" cx="362" cy="348" rx="17" ry="20.500"/><ellipse class="d-dark" cx="513" cy="337" rx="14" ry="18"/><circle class="d-glint" cx="367" cy="340" r="5.5"/><circle class="d-glint" cx="517" cy="330" r="5"/></g></g>
 <ellipse class="d-dark" cx="442.500" cy="416" rx="8" ry="11" transform="rotate(-32 442.500 416)"/><ellipse class="d-dark" cx="529" cy="409" rx="7" ry="10.500" transform="rotate(22 529 409)"/>
 <g class="d-mouth"><path class="d-line" d="M455 473Q480 467 502 470"/><path class="d-straw" d="M494 471L548 494M498 470L556 474M488 472L528 508"/></g>
 <path class="d-dark" d="M336 208V170C350 152 372 142 396 137C402 140 400 148 393 158C420 152 450 154 463 164Q466 172 452 176L444 179C462 186 474 202 475 214Q464 220 451 214C456 236 452 248 446 252Q434 250 408 221C408 234 404 240 400 240C388 236 384 204 346 203Z"/>
@@ -38,7 +38,7 @@ const Donkey = (() => {
   let at = null, x = 0, timer, looking, moves = 0, met = false, due = 0;
   const now = () => performance.now(), later = ms => { if (due > now() && due <= now() + ms) return; due = now() + ms; after(ms, show); }; // the soonest time he comes back
   const after = (ms, f) => { clearTimeout(timer); timer = setTimeout(f, ms); };
-  const busy = () => document.hidden || document.querySelector('dialog[open], .edit, .quick, .adding, .dragging');
+  const quiet = () => document.querySelector('dialog[open], .edit, .quick, .adding, .dragging'); // while you type or sort he stays, but doesn't walk about
 
   // --- where he can stand ---
   // A ground is a line to stand on: the end of a section, a category in Plan, or the edge of the screen below the last thing on it.
@@ -50,12 +50,12 @@ const Donkey = (() => {
     out.push({ key: 'edge', y: innerHeight, top: 0, left: 14, right: innerWidth - 14, edge: true }); return out;
   }
   // Everything on the screen that he must not cover.
-  function things() {
+  function things(coming) {
     const out = [], put = (r, edge) => { if (r.width && r.bottom > 0 && r.top < innerHeight) out.push({ l: r.left - 8, r: r.right + 8, t: r.top, b: r.bottom, edge }); };
     const main = document.getElementById('main'), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT), range = document.createRange();
     while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); for (const r of range.getClientRects()) put(r); }
-    main.querySelectorAll('.tick, .rank, .event, .card, .act, input, textarea, .chart, .strip').forEach(n => put(n.getBoundingClientRect())); main.querySelectorAll('.toggle').forEach(n => { const r = n.getBoundingClientRect(); put({ left: r.right - 26, right: r.right, width: 26, top: r.top, bottom: r.bottom }); }); if (matchMedia('(hover:none)').matches) main.querySelectorAll('.plus-here').forEach(n => put(n.getBoundingClientRect()));
-    document.querySelectorAll('#plus, #toast.on, header').forEach(n => put(n.getBoundingClientRect()));
+    main.querySelectorAll('.tick, .rank, .event, .card, .edit, .act, input, textarea, .chart, .strip').forEach(n => put(n.getBoundingClientRect())); main.querySelectorAll('.toggle').forEach(n => { const r = n.getBoundingClientRect(); put({ left: r.right - 26, right: r.right, width: 26, top: r.top, bottom: r.bottom }); }); if (matchMedia('(hover:none)').matches) main.querySelectorAll('.plus-here').forEach(n => put(n.getBoundingClientRect()));
+    document.querySelectorAll(coming ? '#plus, #toast.on, header, .adding #add' : '#plus, header').forEach(n => put(n.getBoundingClientRect()));
     document.querySelectorAll('.day, .follow, .dump, .area, .past-days, .past-week, .summary').forEach(n => put(n.getBoundingClientRect(), true));
     const p = wide.matches && document.querySelector('.now')?.getBoundingClientRect(); if (p) out.push({ l: p.right - 8, r: p.right + 8, t: 0, b: innerHeight });
     return out;
@@ -65,8 +65,8 @@ const Donkey = (() => {
     for (const o of in_) { if (o.l - l >= h * RATIO * 1.15) out.push([l, o.l]); l = Math.max(l, o.r); }
     if (g.right - l >= h * RATIO * 1.15) out.push([l, g.right]); return out;
   }
-  function places() {
-    const all = things(), out = [], bar = document.querySelector('header').getBoundingClientRect(), low = bar.width > innerWidth * .9 && bar.bottom > 0 ? bar.bottom : 0;
+  function places(coming) {
+    const all = things(coming), out = [], bar = document.querySelector('header').getBoundingClientRect(), low = bar.width > innerWidth * .9 && bar.bottom > 0 ? bar.bottom : 0;
     for (const g of grounds()) for (const h of g.edge ? (wide.matches ? [150, 116, 92, 72] : [92, 64]) : wide.matches ? [92, 74, 58] : [66, 54, 46]) {
       if (g.y > innerHeight || g.y - h < Math.max(low, g.top)) continue;
       const l = gaps(g, h, all); if (l.length) { l.forEach(([a, b]) => out.push({ ...g, h, a, b })); break; }
@@ -75,17 +75,18 @@ const Donkey = (() => {
   }
 
   // --- moving ---
-  const put = () => { at.scroll = scrollY; box.style.transform = `translate(${x}px, ${at.y + scrollY - at.h}px)`; };
-  const pose = (...c) => { box.classList.remove('walk', 'eat', 'nap', 'hop', 'ear', 'tail', 'blink'); if (c.length) { void box.offsetWidth; box.classList.add(...c); } };
+  const crisp = n => Math.round(n * devicePixelRatio) / devicePixelRatio; // between two pixels he would look blurred
+  const put = () => { at.scroll = scrollY; x = crisp(x); box.style.transform = `translate(${x}px, ${crisp(at.y + scrollY - at.h)}px)`; };
+  const pose = (...c) => { box.classList.remove('walk', 'eat', 'nap', 'hop', 'ear', 'tail', 'blink', 'jump'); if (c.length) { void box.offsetWidth; box.classList.add(...c); } };
   function show() {
-    if (busy()) return; if (at) return act();
-    const l = places(); if (!l.length) return later(6000);
-    const best = Math.max(...l.map(p => p.h)), p = pick(l.filter(p => p.h >= best * .7)), w = p.h * RATIO;
-    at = p; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose(); duck.style.transition = 'none'; box.classList.remove('gone'); void box.offsetWidth; duck.style.transition = '';
+    if (document.hidden) return; if (at) return act();
+    const l = places(true); if (!l.length) return later(6000);
+    const best = Math.max(...l.map(p => p.h)), p = pick(l.filter(p => p.h >= best * .7)), w = Math.round(p.h * RATIO);
+    at = p; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose(); duck.style.transition = 'none'; box.classList.remove('faded'); void box.offsetWidth; duck.style.transition = '';
     box.style.width = w + 'px'; box.style.height = p.h + 'px'; box.style.transition = 'none'; box.style.setProperty('--ln', Math.max(6.5, 640 / p.h)); turn.classList.toggle('left', x + w / 2 > (p.a + p.b) / 2); put();
     void box.offsetWidth; box.classList.add('up'); if (!still.matches) after(2500, act);
   }
-  function hide(again = 1500, fade) { met = false; if (at) { freeze(); at = null; due = 0; clearTimeout(timer); box.classList.toggle('gone', !!fade); box.classList.remove('up'); pose(); } later(again); }
+  function hide(again = 1500, fade) { met = false; box.classList.remove('met'); if (at) { freeze(); at = null; due = 0; clearTimeout(timer); box.classList.toggle('faded', !!fade); box.classList.remove('up'); pose(); } later(again); }
   function freeze() { // stop where he is, in the middle of a walk
     if (!box.classList.contains('walk')) return; x = new DOMMatrix(getComputedStyle(box).transform).e; box.style.transition = 'none'; put();
   }
@@ -96,7 +97,7 @@ const Donkey = (() => {
   const idle = () => { pose(); after(3000 + Math.random() * 6000, act); };
   const eat = () => { pose('eat'); after(6000, idle); };
   function act() {
-    if (busy() || !at || met || still.matches) return; if (++moves > 9) return hide();
+    if (!at || met || still.matches || document.hidden) return; if (quiet()) { pose(pick(['ear', 'tail', 'blink'])); return after(4000 + Math.random() * 5000, act); } if (++moves > 9) return hide();
     const w = at.h * RATIO, room = at.b - at.a - w, r = Math.random();
     if (r < .4 && room > w * .4) return walk(at.a + Math.random() * room);
     if (r < .55) return eat();
@@ -113,7 +114,7 @@ const Donkey = (() => {
     clearTimeout(looking); looking = setTimeout(check, 350);
   }
   function check() {
-    if (busy()) return hide(3000); if (!at) return later(1200);
+    if (!at) return later(1200);
     const w = at.h * RATIO, p = places().find(p => p.key === at.key && p.h >= at.h && x >= p.a - 9 && x + w <= p.b + 9);
     if (p) { at.a = p.a; at.b = p.b; at.y = p.y; if (scrollY !== at.scroll) freeze(); if (met) put(); else if (!box.classList.contains('walk')) { put(); if (!still.matches) after(4000, act); } } else hide(600);
   }
@@ -121,24 +122,29 @@ const Donkey = (() => {
   const load = n => loads.forEach((b, i) => b.classList.toggle('gone', i >= n));
   // A finished task is hay for him. It flies over from where it was ticked.
   function feed(from, party) {
-    if (!at || still.matches || busy()) return; freeze(); const w = at.h * RATIO, to = { x: x + w / 2, y: at.y - at.h * .35 }; if (at.y < 0 || at.y > innerHeight) return;
+    if (!at || still.matches) return; freeze(); const w = at.h * RATIO, to = { x: x + w / 2, y: at.y - at.h * .35 }; if (at.y < 0 || at.y > innerHeight) return;
     turn.classList.toggle('left', from.x < to.x); pose('ear'); after(2e4, act);
     const n = document.createElement('i'), far = Math.hypot(to.x - from.x, to.y - from.y); n.className = 'wisp'; document.body.append(n);
     const mx = (from.x + to.x) / 2, my = Math.min(from.y, to.y) - 30 - far * .18;
     const go = n.animate([0, .2, .4, .6, .8, 1].map(t => ({ transform: `translate(${(1 - t) ** 2 * from.x + 2 * t * (1 - t) * mx + t * t * to.x}px, ${(1 - t) ** 2 * from.y + 2 * t * (1 - t) * my + t * t * to.y}px) rotate(${t * 400}deg) scale(${1 - t * .3})` })), { duration: Math.min(900, 420 + far * .6), easing: 'ease-in-out' });
     go.onfinish = go.oncancel = () => { n.remove(); if (!at) return; if (party) { pose('hop'); after(1900, eat); } else eat(); };
   }
-  // Under the mouse he stops and flicks his ears. Only the place of the mouse is read, so a click still goes to what is behind him.
-  const ears = () => { pose('ear'); after(1500, ears); };
+  // Under the mouse he stops, flicks his ears once and looks at it. A click makes him jump. Only the place of the mouse is read, so the click still goes to what is behind him.
+  const gaze = box.querySelector('.d-look');
+  function over(e) {
+    if (!at || still.matches) return null; const b = box.getBoundingClientRect(), k = b.width / 833, left = turn.classList.contains('left'), l = left ? 100 : 130;
+    if (e.clientX < b.left + l * k || e.clientX > b.right - (230 - l) * k || e.clientY < b.top || e.clientY > b.bottom) return null;
+    return { x: (left ? b.right - e.clientX : e.clientX - b.left) / k - 130 - 437, y: (e.clientY - b.top) / k - 20 - 342 }; // from between his eyes, in the units of the drawing
+  }
   addEventListener('pointermove', e => {
-    if (!at || e.pointerType !== 'mouse' || still.matches || busy()) return; const b = box.getBoundingClientRect(), k = b.width / 833, l = turn.classList.contains('left') ? 100 : 130;
-    const on = e.clientX > b.left + l * k && e.clientX < b.right - (230 - l) * k && e.clientY > b.top && e.clientY < b.bottom; if (on === met) return;
-    met = on; if (on) { freeze(); ears(); } else idle();
+    if (!at || e.pointerType !== 'mouse') return; const o = over(e);
+    if (o) { const far = Math.max(120, Math.hypot(o.x, o.y)); gaze.style.transform = `translate(${o.x / far * 16}px, ${o.y / far * 14}px)`; }
+    if (!!o === met) return; met = !!o; box.classList.toggle('met', met); if (met) { freeze(); clearTimeout(timer); pose('ear'); } else { gaze.style.transform = ''; idle(); }
   }, { passive: true });
+  addEventListener('click', e => { if (over(e)) { freeze(); pose('jump'); after(800, () => (met ? pose() : idle())); } }, { capture: true, passive: true });
   addEventListener('scroll', () => { if (at?.edge && scrollY !== at.scroll) hide(1500); look(); }, { passive: true });
   document.addEventListener('scroll', e => { if (e.target.classList?.contains('now') && at?.edge) hide(2500); }, { capture: true, passive: true });
   addEventListener('resize', () => { if (at) hide(2000); });
-  document.addEventListener('focusin', () => { if (at && busy()) hide(3000); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { due = 0; clearTimeout(timer); clearTimeout(looking); } else look(); });
   return { look, load, feed };
 })();
