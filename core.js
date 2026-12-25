@@ -79,7 +79,7 @@
   }
 
   // One typed line -> the fields of a task. `now` is the time of day, for times typed without a day.
-  // A repeat on several weekdays also gets `days`, one date for each, and parseNote makes a task of each.
+  // A repeat on several weekdays also gets `days`, one date for each, and parseNote makes a task of each. `implied` marks a day that only the time gave.
   function parse(raw, today, model, now = '00:00') {
     const text = raw.replace(/^\s*(?:[*•]|-(?!-)|\[[ x]?\])\s*/i, '').trim();
     const o = { text, name: '', area: '', tag: '', later: false, must: false, state: 'open', day: '', time: '', repeat: '', project: '', check: '', meeting: false };
@@ -154,7 +154,7 @@
       const dated = o.day || o.repeat;
       if ((m = cut(/\b(?:(?:at|from)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*[-–]\s*\d{1,2}(?::\d{2})?\s*(am|pm)\b/i))) o.time = clock(m[1], m[2], m[3] || m[4]);
       else if ((m = cut(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i) || cut(/(?<![\d:])(?:\bat\s+)?([01]\d|2[0-3]|[6-9]):([0-5]\d)(?![\d:])/i) || cut(/\bat\s+([7-9]|1\d|2[0-3])\s*$/i) || (dated && (cut(/\bat\s+(\d{1,2})\b/i) || cut(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/))))) o.time = clock(m[1], m[2], m[3]);
-      if (o.time && !dated) o.day = o.time < now ? addDays(today, 1) : today;
+      if (o.time && !dated) { o.day = o.time < now ? addDays(today, 1) : today; o.implied = true; }
       else if (o.time && !o.day && o.repeat) o.day = today;
     }
     if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
@@ -175,7 +175,8 @@
   }
 
   // A pasted note -> tasks. Headings such as "follow-up:" apply to the lines below them.
-  function parseNote(raw, today, model, now) {
+  // `here` is the day it is typed under: it counts unless the text names another one.
+  function parseNote(raw, today, model, now, here) {
     const out = []; let head = null;
     for (const line of sentence(raw)) {
       const l = line.replace(/^\s*[*•]\s*/, '').trim();
@@ -186,7 +187,8 @@
       if (head === 'wait' && o.state === 'open') { o.state = 'waiting'; o.check = addDays(today, 7); }
       if (head === 'must') o.must = true;
       if (head === 'later') o.later = true;
-      const { days, ...one } = o; out.push(...(days || [o.day]).map(day => ({ ...one, day })));
+      const { days, implied, ...one } = o; if (here && (implied || !o.day)) { if (o.state === 'waiting') one.check = here; else if (!o.later) one.day = here; }
+      out.push(...(days || ['']).map(day => (days ? { ...one, day } : one)));
     }
     return out;
   }

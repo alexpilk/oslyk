@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const ui = { screen: 'week', hide: false, open: {}, find: '', edit: null };
 let today = C.iso(new Date()), model = new Map(), opened = performance.now(), openedAt = Date.now();
-const store = new Store(() => render());
+const store = new Store(() => { if (!ui.quick || document.activeElement !== ui.quick.input) render(); });
 try { ui.hide = localStorage.getItem('tasks.hide') === '1'; } catch {}
 
 const all = () => [...store.items.values()];
@@ -48,7 +48,7 @@ const REPEAT = { daily: 'every day', weekly: 'every week', monthly: 'every month
 const UNIT = { daily: 'days', weekly: 'weeks', monthly: 'months', yearly: 'years' };
 const repeats = x => (x.every > 1 && UNIT[x.repeat] ? `every ${x.every} ${UNIT[x.repeat]}` : REPEAT[x.repeat] || '');
 const clock = () => new Date().toTimeString().slice(0, 5);
-const parseOne = t => { const { days, ...o } = C.parse(String(t), today, model, clock()); return o; };
+const parseOne = t => { const { days, implied, ...o } = C.parse(String(t), today, model, clock()); return o; };
 const dayFor = time => (time < clock() ? C.addDays(today, 1) : today); // a time without a day: today, or tomorrow once it has passed
 const dayText = d => (d === today ? 'Today' : `${dayName(d)}${d > C.addDays(today, 6) || d < today ? ' ' + niceDate(d) : ''}`);
 const daysFrom = (d, n) => Array.from({ length: n }, (_, i) => C.addDays(d, i));
@@ -121,20 +121,24 @@ function toPlan(it) {
 
 // --- adding ---
 let typing = 0;
-function addText(raw) {
-  const list = C.parseNote(raw, today, model, clock()); if (!list.length) return;
+// `at` is the place it was typed in, when that is not the box at the top: { day }, { any } or { area, project }.
+function addText(raw, at) {
+  const list = C.parseNote(raw, today, model, clock(), at?.day); if (!list.length) return;
+  if (at?.area) for (const o of list) { o.area = at.area; if (at.area !== 'Work') o.tag = ''; if (at.project) o.project = at.project; if (!o.day && !o.repeat && o.state === 'open') o.later = true; }
   const known = new Map(all().filter(i => i.state === 'open' || i.state === 'waiting').map(i => [C.same((i.tag || '') + ' ' + i.name), i]));
   const made = [], moved = [], already = [], wk = C.monday(today);
   for (const o of list) {
     const key = C.same((o.tag || '') + ' ' + o.name), old = known.get(key);
     if (old && !o.meeting && !o.repeat) {
-      const p = {}; if (old.later && !o.later) { p.later = false; p.week = wk; p.fresh = true; } if (o.must && !old.must) p.must = true; if (o.day) { p.day = o.day; p.time = o.time; }
+      const p = {}; if (old.later && !o.later) { p.later = false; p.week = wk; p.fresh = !at; } if (at?.area && old.area !== at.area) { p.area = at.area; p.tag = o.tag; } if (at?.any && old.fresh) p.fresh = false; if (o.must && !old.must) p.must = true; if (o.day) { p.day = o.day; p.time = o.time; if (at) Object.assign(p, { later: false, fresh: false, week: C.monday(o.day) }); }
       if (o.state === 'waiting' && old.state === 'open') { p.state = 'waiting'; p.check = o.check; }
       const b = store.set(old.id, p); if (b) moved.push([old.id, b]); else already.push(old); continue;
     }
-    const it = store.add({ ...o, week: o.later ? '' : wk, fresh: !o.later && !o.meeting && !o.day && o.state === 'open', src: 'typed' }); known.set(key, it); made.push(it);
+    const it = store.add({ ...o, week: o.later ? '' : wk, fresh: !at && !o.later && !o.meeting && !o.day && o.state === 'open', src: 'typed' }); known.set(key, it); made.push(it);
   }
-  store.count(list.length > 1 ? 'dump' : 'add', typing ? performance.now() - typing : null);
+  // In a section, new tasks come first, in the order they were typed.
+  if (at) made.forEach((it, i) => { const l = (at.area ? all().filter(x => x.area === it.area && x.later) : it.day ? onDay(it.day) : anyDay().filter(x => !!x.must === !!it.must)).filter(x => !made.includes(x) && !x.time); if (l.length) store.set(it.id, { order: Math.min(...l.map(x => x.order ?? x.created)) - 1000 * (made.length - i) }); });
+  store.count(at ? 'add_here' : list.length > 1 ? 'dump' : 'add', typing ? performance.now() - typing : null);
   if (opened && Date.now() - openedAt < 120000) store.count('open_to_saved', performance.now() - opened);
   opened = 0; typing = 0;
   const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Check back' : made[0].later ? 'Plan' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
@@ -143,6 +147,7 @@ function addText(raw) {
   const text = parts.join(', '), back = made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null;
   const show = (l, screen) => ['Show', () => { reveal(l, screen); if (back) toast(text, back); }]; // Undo stays within reach
   toast(text, back, away ? show(ids, 'week') : hid && ui.screen !== 'all' && show([hid.id], 'all'));
+  if (at) { ui.lit = new Set(ids); render(); unlight(); return; }
   if (away) render(); else reveal(ids, ui.screen); // adding never leaves the screen you are on
 }
 function guess() {
@@ -171,13 +176,31 @@ input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey &&
 $('add').addEventListener('submit', e => { e.preventDefault(); submit(); });
 function submit() { const v = input.value; if (!v.trim()) return; input.value = ''; guess(); addText(v); input.focus(); }
 
+// Typing straight into a section: the + next to its name opens a line there. Return adds and stays for the next one, and an empty line closes.
+const plusHere = (key, name, at) => el('button', { className: 'plus-here', title: `Add to ${name}`, ariaLabel: `Add to ${name}`, onclick: e => { e.stopPropagation(); quickOpen(key, name, at); } }, icon('plus'));
+const quickRow = key => (ui.quick?.key === key ? ui.quick.row : null);
+function quickOpen(key, name, at) {
+  if (ui.quick) quickClose(); saveName(); setEdit(); adding(false); ui.event = null;
+  const box = el('input', { placeholder: `Add to ${name}`, ariaLabel: `Add to ${name}`, autocomplete: 'off', autocapitalize: 'off', enterKeyHint: 'done' }), q = ui.quick = { key, at, input: box };
+  const add = v => { box.value = ''; addText(v, at); };
+  q.row = el('div', { className: 'row quick' }, el('span', { className: 'tick', ariaHidden: 'true' }), box, el('button', { type: 'button', className: 'quick-go', ariaLabel: 'Add', onpointerdown: e => e.preventDefault(), onclick: () => { if (box.value.trim()) add(box.value); else quickClose(); } }, icon('up')));
+  box.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); if (box.value.trim()) add(box.value); else quickClose(); } else if (e.key === 'Escape') { e.stopPropagation(); box.value = ''; quickClose(); } };
+  box.oninput = () => { if (!typing) typing = performance.now(); $('toast').classList.remove('on'); };
+  box.onpaste = e => { const t = e.clipboardData.getData('text'); if (/\n\s*\S/.test(t)) { e.preventDefault(); add(box.value + t); } };
+  box.onblur = () => setTimeout(() => { if (ui.quick === q && document.activeElement !== box) quickClose(); }, 200); // after the tap that left it, so nothing moves under the finger
+  if (at.area) ui.open['area:' + at.area] = true;
+  render(); box.focus({ preventScroll: touch.matches }); aboveKeyboard(q.row);
+}
+function quickClose() { const q = ui.quick; if (!q) return; ui.quick = null; const v = q.input.value.trim(); if (v) addText(v, q.at); else render(); }
+
 // Brings tasks into view on the screen where they are, and lights them up for a moment.
 let litT;
+function unlight() { clearTimeout(litT); litT = setTimeout(() => { ui.lit = null; document.querySelectorAll('.lit').forEach(n => n.classList.remove('lit')); }, 2500); }
 function reveal(ids, screen) {
   const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); setEdit(); ui.screen = screen;
   if (screen === 'week' && l.some(x => x.day >= from && x.day < C.addDays(from, 7))) ui.open.next = true;
   if (screen === 'all') for (const x of l) ui.open['p:' + x.area + ':' + x.project] = ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = true;
-  render(); clearTimeout(litT); litT = setTimeout(() => { ui.lit = null; document.querySelectorAll('.lit').forEach(n => n.classList.remove('lit')); }, 2500);
+  render(); unlight();
   const n = document.querySelector('.row.lit'); if (!n) return;
   const b = n.getBoundingClientRect(), open = document.body.classList.contains('adding'), top = (open ? $('add') : document.querySelector('header')).getBoundingClientRect().bottom, end = (visualViewport?.height || innerHeight) - 70;
   if (!n.closest('.now') || innerWidth < 1000) { if (b.top < top && !(innerWidth >= 1000 && screen === 'week') || b.top < 0 || b.bottom > end) scrollBy(0, b.top - Math.max(top, 0) - 24); }
@@ -216,7 +239,7 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 }
 
 // --- rows ---
-const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
+const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
 const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
@@ -241,7 +264,15 @@ const doneRow = (it, meta = '') => {
 const untick = it => el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => { saveName(); setEdit(); reopen(store.items.get(it.id)); } });
 
 // A tapped task opens where it stands: rename it, give it a day, file it, finish it or delete it.
-function open(id) { saveName(); setEdit(id); ui.scroll = true; render(); if (matchMedia('(hover:hover)').matches) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(i.value.length, i.value.length); } }
+// The name is ready to be changed at once. Focusing within the tap is what makes an iPhone show its keyboard.
+const touch = matchMedia('(hover:none)');
+function open(id) {
+  saveName(); setEdit(id); ui.scroll = true; render(); const i = $('name'); if (!i) return;
+  i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length);
+  aboveKeyboard(i.closest('.edit'));
+}
+// The keyboard takes the lower half of a phone, so what is being typed in moves up when it would be covered.
+function aboveKeyboard(n) { const b = n.getBoundingClientRect(), top = document.querySelector('header').offsetHeight; if (touch.matches && b.bottom > innerHeight * .5) scrollBy(0, b.top - top - (n.classList.contains('quick') ? 56 : 12)); }
 function close() { saveName(); setEdit(); render(); }
 function saveName() {
   const i = $('name'), it = i && store.items.get(i.dataset.id), v = i?.value.trim(); if (!it) return; saveTime(); if (!v) i.value = it.name; if (!v || v === it.name) return;
@@ -253,12 +284,12 @@ function saveTime() {
   if (b) { store.count('fixed_time'); toast(v ? `${dayText(day)} ${v}: ${label(it)}` : `No time: ${label(it)}`, () => store.set(it.id, b)); }
 }
 const tune = (it, n, now) => { const i = C.SIZES.indexOf(it.size), to = C.SIZES[(i < 0 ? 2 : i) + n]; return el('button', { type: 'button', ariaLabel: n < 0 ? 'Shorter' : 'Longer', disabled: !to, onclick: () => change(now().id, { size: to }, null, 'fixed_size') }, n < 0 ? '−' : '+'); };
-const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it));
+const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), el('button', { type: 'button', className: 'shut', title: 'Close', ariaLabel: 'Close', onclick: close }, icon('fold')));
 const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); setArea(now(), a); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)));
 const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null, 'fixed_area') ?? render();
 // Everything in here only sets something. The task stays open until Done, or a tap outside it.
 function editor(it) {
-  const now = () => { saveName(); if (document.activeElement?.closest('.edit') && document.activeElement.id !== 'name') document.activeElement.blur(); return store.items.get(it.id); };
+  const now = () => { saveName(); if (document.activeElement?.closest('.edit') && (document.activeElement.id !== 'name' || touch.matches)) document.activeElement.blur(); return store.items.get(it.id); };
   const waiting = it.state === 'waiting', sorting = !!ui.was && inDump(ui.was), next = sorting && nextOf(it), day = waiting ? it.check : it.day;
   const setDay = d => { const x = now(); if (waiting) change(x.id, { check: d }, `Check back ${dayText(d)}: ${label(x)}`, 'to_day'); else plan(x, d); };
   const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) }, nameLine(it, tick(it, () => r)),
@@ -272,7 +303,7 @@ function editor(it) {
     el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
       el('span', { className: 'tune' }, tune(it, -1, now), el('b', {}, C.SIZE_LABEL[it.size] || C.SIZE_LABEL[30]), tune(it, 1, now)), !sorting && areaPick(it, now)),
     sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a))),
-    el('div', { className: 'picks foot' }, el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), it.project, repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
+    el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), it.project, repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
       act(next ? 'Next' : 'Done', () => { const x = now(); if (next) { nextUp(x); render(); } else close(); }, 'main')));
   r.dataset.id = it.id; return r;
 }
@@ -280,7 +311,7 @@ function editor(it) {
 function doneEditor(it) {
   const now = () => { saveName(); return store.items.get(it.id); };
   const r = el('div', { className: 'row edit done', style: tint(it.area) }, nameLine(it, untick(it)), el('div', { className: 'picks set' }, areaPick(it, now), it.doneAt && el('span', { className: 'small' }, `Done ${dayName(it.doneAt)} ${niceDate(it.doneAt)}`)),
-    el('div', { className: 'picks foot' }, act('Open again', () => { const x = now(); setEdit(); reopen(x); }), act('Done', close, 'main')));
+    el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }), act('Open again', () => { const x = now(); setEdit(); reopen(x); }), act('Done', close, 'main')));
   r.dataset.id = it.id; return r;
 }
 document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.classList?.contains('name'))) close(); });
@@ -303,13 +334,13 @@ function week() {
     waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Plan')),
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
-  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length))), el('div', { className: 'tasks' }, grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
+  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
   if (wide) now.append(s, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
   const day = d => {
     const l = onDay(d, laid()), done = doneOn(d), past = d < today;
-    const list = el('div', { className: 'tasks' }, [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
+    const list = el('div', { className: 'tasks' }, quickRow('day:' + d), [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
       past || done.length > 8 ? foldList('done:' + d, done, wide ? 4 : 3, x => doneRow(x)) : done.map(x => doneRow(x)));
-    const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))), list);
+    const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8))), !past && plusHere('day:' + d, d === today ? 'Today' : `${dayName(d)} ${+d.slice(8)}`, { day: d })), list);
     if (!past) s.dataset.drop = 'day:' + d; return s;
   };
   const next = daysFrom(C.addDays(wk, 7), 7), n = next.reduce((t, d) => t + onDay(d).length + eventsOn(d).length, 0), openNext = ui.open.next;
@@ -428,9 +459,9 @@ function planning() {
       const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, n = l.filter(x => rank(x) === 2).length, up = l.filter(x => x.pri === 'up'), down = l.filter(x => x.pri === 'down'), mid = l.filter(x => !x.pri);
       // Two or more tasks of one project, such as an album, stand together under its name.
       const groups = new Map(); for (const x of mid) if (x.project) groups.set(x.project, [...(groups.get(x.project) || []), x]); for (const [p, xs] of groups) if (xs.length < 2) groups.delete(p);
-      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length)))),
+      g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length))), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
         isOpen && up.length > 0 && el('div', { className: 'first' }, el('h3', {}, 'Prioritised'), up.map(x => choose(x))), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
-        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`)), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, true)))),
+        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, true)))),
         isOpen && down.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, down, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
     }
     const olds = lookBack();
@@ -640,7 +671,9 @@ function render() {
   for (const s of ['week', 'all', 'done']) $('tab-' + s).toggleAttribute('aria-current', ui.screen === s);
   $('title').textContent = ui.screen === 'week' ? 'This week' : ui.screen === 'all' ? 'Plan' : 'Done';
   if (document.activeElement?.id === 'find' && ui.screen === 'all') { ui.body(); if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); } return; } // the search box stays, so the keyboard does too
+  const q = ui.quick?.input, typing = q && document.activeElement === q, at = typing && q.selectionStart;
   const y = scrollY, ny = document.querySelector('.now')?.scrollTop; main.replaceChildren(...(ui.screen === 'week' ? week() : ui.screen === 'all' ? planning() : history())); if (scrollY !== y) scrollTo(0, y); if (ny) { const n = document.querySelector('.now'); if (n) n.scrollTop = ny; }
+  if (typing) { q.focus({ preventScroll: true }); q.setSelectionRange(at, at); }
   if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); }
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
 }
@@ -648,7 +681,7 @@ function newDay() {
   today = C.iso(new Date()); if (!store.items.size) return;
   for (const it of all()) { const p = C.roll(it, today); if (p) { store.set(it.id, p); if (p.carried) store.count('carried'); if (p.missed) store.count('missed'); } }
 }
-const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); setEdit(); document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
+const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); setEdit(); if (ui.quick) quickClose(); document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
 // On a wide screen the week opens at today, with the days before it one scroll up.
 function toToday() { const t = ui.screen === 'week' && innerWidth >= 1000 && document.querySelector('.today'), y = t ? t.getBoundingClientRect().top : 0; if (y > innerHeight * .45) scrollBy(0, y - 90); }
 $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all'); $('tab-done').onclick = () => go('done'); $('more').onclick = more;
