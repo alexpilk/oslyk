@@ -223,16 +223,16 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .cats{display:grid;grid-template-columns:repeat(3,minmax(0,auto));justify-content:space-between;gap:0 4px}.cat{background:none;color:var(--ink);text-align:left;font-size:16px;padding:0 9px;margin-left:-9px;min-height:40px;border-radius:8px;white-space:nowrap}.cat:hover{background:var(--fill)}
 .cat.guess{font-weight:700;box-shadow:none;background:light-dark(oklch(86% calc(.1*var(--k)) var(--h)),oklch(42% calc(.09*var(--k)) var(--h)))}
 .shut{margin-right:-12px}
-/* plan: each category is a folder with a solid tab */
+/* plan: a category shows its colour behind its emoji and, once open, under its tasks for this week; thin rules part the closed ones */
 .areas{column-gap:36px}
-.area{border-radius:0;padding:0;margin:0 0 28px;background:none;--dim:light-dark(#5d6772,#9ba4ad);--tick:light-dark(#87919b,#6d7781);--fill:light-dark(#edeae1,#2a2f35);--tab:light-dark(oklch(83% calc(.09*var(--k)) var(--h)),oklch(37% calc(.07*var(--k)) var(--h)))}
-.area h2{background:var(--tab);color:var(--ink);padding:0 12px;border-radius:6px 6px 0 0;min-height:46px}.area h2 .n,.area h2 .plus-here{color:light-dark(#1f262dc4,#eceef0c4)}.area h2 .plus-here{margin:0 -12px 0 0}
-.area:not(:has(h2~*)){margin-bottom:6px}.area:not(:has(h2~*)) h2{border-radius:6px}.area .meta{font-variant-numeric:normal}
-.first{margin:0;padding:8px 12px 4px;border-radius:0;background:light-dark(oklch(97% calc(.02*var(--k)) var(--h)),oklch(23% calc(.025*var(--k)) var(--h)))}.first .name{font-weight:400}.first h3,.project h3,.area>.by,.buried h3{color:var(--dim)}.first h3{padding:2px 0 0}.first .row+h3{margin-top:8px}
+.area{border-radius:0;padding:0;margin:0 0 28px;background:none;--dim:light-dark(#5d6772,#9ba4ad);--tick:light-dark(#87919b,#6d7781);--fill:light-dark(#edeae1,#2a2f35);--tab:light-dark(oklch(90% calc(.055*var(--k)) var(--h)),oklch(33% calc(.046*var(--k)) var(--h)))}
+.area h2{color:var(--ink);padding:0 4px;min-height:52px}.area .toggle{gap:9px}.toggle::after{flex:none}.area .toggle .emo{width:34px;height:34px;border-radius:10px;background:var(--tab);display:grid;place-items:center;font-size:19px}.area h2 .n,.area h2 .plus-here{color:light-dark(#1f262dc4,#eceef0c4)}.area h2 .plus-here{margin:0 -12px 0 0}
+.area:not(:has(h2~*)){margin-bottom:0}.area:not(:has(h2~*)) h2{border-bottom:1px solid var(--line)}.area .meta{font-variant-numeric:normal}
+.first{margin:0;padding:8px 12px 4px;border-radius:14px;background:light-dark(oklch(97% calc(.014*var(--k)) var(--h)),oklch(22% calc(.018*var(--k)) var(--h)))}.first .name{font-weight:400}.first h3,.project h3,.area>.by,.buried h3{color:var(--dim)}.first h3{padding:2px 0 0}.first .row+h3{margin-top:8px}
 .area>.row,.area>.by,.area>.fold,.project,.buried{margin-inline:12px}.area>.by{padding-top:12px}.area>.fold{display:block}.area .bin{margin-right:0}
 .area .edit{margin-inline:-6px;--fill:light-dark(#edeae1,#353b42);--dim:light-dark(#5d6772,#9ba4ad)}
 .buried{border-color:var(--line)}
-#find::-webkit-search-cancel-button{filter:grayscale(1)}#find{border-radius:8px;background:none;box-shadow:inset 0 0 0 1px light-dark(#aab2ba,#4a525a);padding:8px 14px;margin-bottom:18px}#find::placeholder{color:var(--dim);opacity:1}
+#find::-webkit-search-cancel-button{filter:grayscale(1)}#find:focus-visible{outline-offset:0}#find{border-radius:12px;background:var(--fill);padding:8px 14px;margin-bottom:18px}#find::placeholder{color:var(--dim);opacity:1}
 /* adding */
 #plus{width:56px;height:56px;border-radius:50%;background:var(--sun);color:#1f262d;box-shadow:0 1px 2px #0003,0 6px 18px rgb(10 14 18/.24)}
 #add{inset:calc(50px + env(safe-area-inset-top)) 0 auto;padding-inline:12px}.box,.box:focus-within{background:light-dark(#fff,#15181b);color:var(--ink);border-radius:10px;box-shadow:inset 0 0 0 2px light-dark(#1f262d,#eceef0)}#input::placeholder{color:light-dark(#5d6772,#9ba4ad)}#input{font-size:18px}
@@ -246,7 +246,7 @@ body:not(:has(.week)) header{padding-bottom:6px}
 dialog{border-radius:14px;background:var(--raise);padding:18px 20px 20px;--fill:light-dark(#edeae1,#353b42);--line:light-dark(#e1dccf,#3a4148)}dialog h2{font-size:22px}dialog a{color:inherit;text-underline-offset:3px}dialog input[type=checkbox]{accent-color:var(--ok)}dialog label{font-size:15px}dialog input,dialog select,dialog textarea,.step{border-radius:8px}.end{border-color:var(--line)}
 select{appearance:none;-webkit-appearance:none;padding-right:30px!important;background-image:linear-gradient(45deg,#0000 50%,currentColor 50%),linear-gradient(-45deg,#0000 50%,currentColor 50%)!important;background-size:6px 6px!important;background-position:right 17px center,right 11px center!important;background-repeat:no-repeat!important}
 @media(hover:none){.row:has(>.meta:empty)>.rank+.rank,.area .rank+.rank{margin-right:-5px}}
-@media(max-width:999px){.area .toggle{gap:6px}.area h2 .n{font-size:15px;letter-spacing:-.01em}.area .toggle::after{margin-right:2px}.any h2{padding-top:12px}.day h2 .plus-here{margin-block:-12px}}
+@media(max-width:999px){.area h2 .n{margin-left:-2px;font-size:15px;letter-spacing:-.01em}.area .toggle::after{margin-right:2px}.any h2{padding-top:12px}.day h2 .plus-here{margin-block:-12px}}
 @media(min-width:1000px){
  :root{--g:32px}nav button{font-size:24px}
  header{padding:20px 21px 0 var(--g)}body:not(:has(.week)) header{padding:14px 21px 12px var(--g);background:var(--bg);border-bottom:1px solid var(--line)}
