@@ -4,7 +4,7 @@
 @font-face{font-family:Geologica;src:url(fonts/latin.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 
 /* Yellow holds what still has to be sorted, and the white page holds the week. Category colours appear only where categories matter: in Plan, and while sorting. */
-:root{color-scheme:light dark;--font:Geologica,-apple-system,sans-serif;--bg:light-dark(#fff,#1b2026);--ink:light-dark(#222b34,#f1f3f5);--dim:light-dark(#5f6b77,#a5b0bb);--tick:light-dark(#8794a0,#7a8794);--line:light-dark(#e6eaee,#2c353e);--soft:light-dark(#f3f5f7,#252c34);--rest:light-dark(#eaf1f8,#222c38);--fill:light-dark(#ebeef1,#303943);--hot:light-dark(#222b34,#ffd257);--onhot:light-dark(#fff,#222b34);--y:light-dark(#ffd25c,#3a424c);--yi:light-dark(#222b34,#ffdb7d);--yd:light-dark(#614a0c,#d3c08a);--bad:light-dark(#b3261e,#ff9d94);--side:clamp(360px,36vw,500px)}
+:root{color-scheme:light dark;--font:Geologica,-apple-system,sans-serif;--bg:light-dark(#fff,#1b2026);--ink:light-dark(#222b34,#f1f3f5);--dim:light-dark(#5f6b77,#a5b0bb);--tick:light-dark(#8794a0,#7a8794);--line:light-dark(#e6eaee,#2c353e);--soft:light-dark(#f3f5f7,#252c34);--rest:light-dark(#eaf1f8,#222c38);--fill:light-dark(#ebeef1,#303943);--hot:light-dark(#222b34,#ffd257);--onhot:light-dark(#fff,#222b34);--y:light-dark(#ffd25c,#3a424c);--yi:light-dark(#222b34,#ffdb7d);--yd:light-dark(#614a0c,#d3c08a);--bad:light-dark(#b3261e,#ff9d94);--must:light-dark(#ffe9a6,#51471f);--side:clamp(360px,36vw,500px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:350 16px/1.4 var(--font);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
@@ -31,6 +31,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .name{display:flex;gap:8px;flex:1;text-align:left;padding:9px 0;overflow-wrap:anywhere;line-height:1.3}
 .emo{flex:none;width:20px;text-align:center;font-weight:400}.edit .emo{margin-right:8px}.lit{animation:lit 2.4s ease-out;border-radius:12px}@keyframes lit{0%,45%{background:light-dark(#fff0b8,#5b5232);box-shadow:0 0 0 6px light-dark(#fff0b8,#5b5232)}}.now .lit{animation-name:lity}@keyframes lity{0%,45%{background:light-dark(#fff,#59636f);box-shadow:0 0 0 6px light-dark(#fff,#59636f)}}@media(prefers-reduced-motion:reduce){.lit{animation-timing-function:step-end}}
 .row.must .name,.row.must #name{font-weight:600}
+.row.must:not(.edit,.swipe){background:var(--must);border-radius:12px;box-shadow:-9px 0 0 var(--must),9px 0 0 var(--must)}.row.must:not(.edit,.swipe)+.row.must:not(.edit,.swipe){margin-top:4px}
 .week .done .name{color:var(--dim)}.week .done .name span+span{text-decoration:line-through}.done .emo{opacity:.55}.gone .name,.gone .meta{color:var(--dim)}
 .meta{color:var(--dim);font-size:14px;margin-left:10px;text-align:right;font-variant-numeric:tabular-nums;max-width:40%}.meta:empty{display:none}
 .bin{flex:none;width:44px;height:44px;margin-right:-11px;display:none;place-items:center;color:var(--dim)}.bin:hover{color:var(--bad)}
@@ -69,7 +70,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .tune{margin-left:auto;display:flex;align-items:center;white-space:nowrap}.tune b{font-weight:500;font-size:14px;min-width:66px;text-align:center}.tune button{width:40px;height:40px;font-size:20px;background:var(--fill)}.tune button:disabled{opacity:.35}
 
 /* the dump */
-.now{background:var(--y);color:var(--yi);padding:4px 20px 14px;--dim:var(--yd);--tick:var(--yi);--fill:light-dark(#ffe08a,#4a535e)}
+.now{--must:light-dark(#fff3cc,#5d5122);background:var(--y);color:var(--yi);padding:4px 20px 14px;--dim:var(--yd);--tick:var(--yi);--fill:light-dark(#ffe08a,#4a535e)}
 .now .edit,.now .card{--dim:light-dark(#5f6b77,#a5b0bb);--fill:light-dark(#ebeef1,#303943);--tick:light-dark(#8794a0,#7a8794);color:var(--ink)}
 .dump h2 .fold{margin-left:auto}
 .load{display:none}
@@ -114,11 +115,15 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .toggle{flex:1;display:flex;gap:7px;align-items:center;min-height:44px;font-weight:600;text-align:left}.toggle::after{content:"";width:8px;height:8px;margin:0 6px 4px auto;border:solid;border-width:0 2px 2px 0;rotate:45deg;opacity:.6}.toggle[aria-expanded=true]::after{rotate:225deg;margin-bottom:-4px}
 #find{width:100%;min-height:46px;border:0;border-radius:14px;padding:8px 16px;background:var(--fill);margin-bottom:14px}
 
-.rank{flex:none;width:34px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:.6}.rank:hover,.rank:focus-visible{opacity:1}.rank svg{width:18px;height:18px}.rank[aria-pressed=true]{opacity:1;color:light-dark(oklch(40% calc(.13*var(--k)) var(--h)),oklch(87% calc(.09*var(--k)) var(--h)))}.rank[aria-pressed=true] svg{stroke-width:3}
+.rank{flex:none;width:34px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:.6}.rank:hover,.rank:focus-visible{opacity:1}.rank svg{width:18px;height:18px}.rank:disabled{visibility:hidden}
+/* in the week the arrows stand before the time, so that the times stay in one line */
+:is(.week,.now) .rank{order:1}:is(.week,.now) .row:not(.edit)>.meta{order:2}:is(.week,.now) .row:not(.edit)>.bin{order:3}
+@media(hover:hover){:is(.week,.now) .rank{opacity:0}:is(.week,.now) .row:hover .rank{opacity:.7}:is(.week,.now) .row .rank:is(:hover,:focus-visible){opacity:1}}
+.ladder{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin-top:8px}.ladder .act{min-height:40px;padding:0 4px;font-size:14px;border-radius:10px;white-space:nowrap}dialog .ladder{margin-top:16px}.ladder [data-step=must][aria-pressed=true]{background:#ffd25c!important;color:#222b34}
 .meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}
 h3{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
 .project{margin-top:6px}.project .n{font-weight:350}.ask{display:block;margin:4px 0 0;min-height:44px}p.ask{min-height:0;padding:10px 0}
-.first{margin:0 -8px 6px;padding:8px 8px 2px;border-radius:12px;background:light-dark(oklch(89.5% calc(.075*var(--k)) var(--h)),oklch(37% calc(.06*var(--k)) var(--h)))}.first .name{font-weight:500}
+.first{margin:0 -8px 6px;padding:8px 8px 2px;border-radius:12px;background:light-dark(oklch(89.5% calc(.075*var(--k)) var(--h)),oklch(37% calc(.06*var(--k)) var(--h)))}.first .name{font-weight:500}.first .row.must:not(.edit,.swipe){box-shadow:-4px 0 0 var(--must),4px 0 0 var(--must)}.first h3{padding-bottom:4px}.first .row+h3{margin-top:10px}
 .buried{border-top:1px solid light-dark(oklch(88% calc(.04*var(--k)) var(--h)),oklch(38% calc(.04*var(--k)) var(--h)));margin-top:6px;padding-top:8px}.buried .row:not(.edit,:hover,:focus-within){opacity:.5}.buried .row{min-height:38px}
 
 /* done */
