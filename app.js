@@ -560,7 +560,7 @@ function planning() {
   const f = el('input', { id: 'find', type: 'search', placeholder: 'Search, including finished tasks', value: ui.find, ariaLabel: 'Search', oninput: e => { ui.find = e.target.value; body(); } }), box = el('div'), wk = C.monday(today);
   const choose = x => row(x, { sub: x.paused && x.later ? 'paused' : '', meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : size(x) });
   function body() {
-    const q = ui.find.toLowerCase().trim(), top = picked(laid());
+    const q = ui.find.toLowerCase().trim(), top = picked(laid()); box.className = q ? 'history' : '';
     if (q) {
       const hit = all().filter(x => shown(x) && x.state !== 'dropped' && x.state !== 'area' && [x.name, x.text, x.project, x.area].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.state === 'done') - (b.state === 'done') || byOrder(a, b));
       box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x)));
@@ -673,9 +673,10 @@ function editArea(a) {
     readSigns(); if (b.length) toast(to !== a ? `${a} is now ${emo({ area: to })} ${to}` : `Saved ${emo({ area: a })} ${a}`, () => takeBack(b)); render();
   });
 }
+const themePick = () => { const now = Theme.get(), box = el('div', { className: 'ladder', role: 'group', ariaLabel: 'Theme' }, [['', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([t, name]) => el('button', { type: 'button', className: 'act', ariaPressed: String(t === now), onclick: e => { Theme.set(t); for (const b of box.children) b.ariaPressed = String(b === e.currentTarget); } }, name))); return box; };
 function more() {
   const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status], hidden = hiddenMeetings().length;
-  show(el('h2', {}, 'Settings'), el('p', { className: 'small' }, st),
+  show(el('h2', {}, 'Settings'), themePick(), el('p', { className: 'small' }, st),
     el('div', { className: 'acts' }, act('Calendar', calendarSettings), hidden > 0 && act(`Hidden meetings (${hidden})`, showHidden), act('Claude', claudeSettings), act('Connect sheet', connectSheet)), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
 }
 // --- calendar and Claude ---

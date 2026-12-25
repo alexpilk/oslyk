@@ -105,9 +105,8 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 #find{width:100%;min-height:46px;border:0}
 
 .rank{flex:none;height:44px;display:grid;place-items:center;color:var(--dim)}.rank:hover,.rank:focus-visible{opacity:1}.rank:disabled{visibility:hidden}
-/* in the week the arrows stand before the time, so that the times stay in one line */
-:is(.week,.now) .rank{order:1}:is(.week,.now) .row:not(.edit)>.meta{order:2}
-@media(hover:hover){:is(.week,.now) .rank{opacity:0}:is(.week,.now) .row:hover .rank{opacity:.7}:is(.week,.now) .row .rank:is(:hover,:focus-visible){opacity:1}}
+/* the arrows stand before the time, so that the times stay in one line */
+.rank{order:1}.row:not(.edit)>.meta{order:2}
 .ladder{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin-top:8px}.ladder .act{padding:0 4px;white-space:nowrap}dialog .ladder{margin-top:16px}
 .meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}
 h3{margin:0;color:var(--dim)}
@@ -125,7 +124,7 @@ body:not(.adding) #add{display:none}
 #input{flex:1;resize:none;border:0;outline:0;background:none;padding:10px 6px 10px 14px;max-height:40vh;min-height:44px;line-height:24px}#input::placeholder{opacity:1}
 #go{flex:none;display:grid;place-items:center}#input:placeholder-shown~#go{opacity:.35}
 #guess{line-height:20px;padding:6px 14px 8px;min-height:44px;overflow-wrap:anywhere}
-#match{position:absolute;inset:100% 0 auto;padding:6px 12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#match:empty{display:none}
+#match{padding:0 0 10px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#match:empty{display:none}
 .chip{flex:none;text-align:left;min-height:40px;padding:0 12px;margin:1px;max-width:78vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:light-dark(#fff,#3f4a55);box-shadow:0 0 0 1px light-dark(#222b34,#6b7885)}.chip span{color:var(--dim);font-size:13px;margin-left:8px}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;color:#fff;padding:4px 6px 4px 16px;display:none;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 24px);box-shadow:0 0 0 1px light-dark(#fff3,#fff4),0 8px 24px rgb(20 26 32/.25)}
 #toast.on{display:flex}.adding #toast{bottom:calc(var(--kb,0px) + 14px)}#toast button{min-height:44px;white-space:nowrap;padding:0 12px;font-weight:700}
@@ -175,7 +174,7 @@ dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:c
 body{font:400 17px/1.35 var(--font)}
 h2,nav button{font-weight:650;letter-spacing:-.01em}
 h2{font-size:21px;line-height:1;gap:8px}h2 .n,.toggle .n,.follow .toggle .n{font:400 16px/1 var(--font);color:var(--dim);opacity:1}
-.toggle{font-weight:650;gap:8px}
+:is(h2,.toggle)>.n{position:relative;top:1.5px}.toggle{font-weight:650;gap:8px}
 /* one head for the whole app */
 header{padding:calc(6px + env(safe-area-inset-top)) 9px 0 var(--g);border:0}
 nav{gap:16px}nav button{font-size:22px;color:var(--yd);border-radius:4px}nav button[aria-current]{color:var(--yi)}
@@ -194,7 +193,7 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .now{padding:0;background:none;--must:transparent;--tick:light-dark(#1f262d,#6d7781);--fill:light-dark(#fff8,#343a41);--line:light-dark(#0003,#363c42)}
 .areas~.card,main>div>.card{margin:0}.now>*{padding-inline:var(--g);margin:0}.now>:not(.any,.follow,.load){background:var(--y)}
 .now>.any,.now>.follow{--dim:light-dark(#5d6772,#9ba4ad);--tick:light-dark(#87919b,#6d7781);--fill:light-dark(#eef0f2,#2a2f35);--line:light-dark(#dde1e5,#2a2f34);color:var(--ink)}
-.dump{padding-block:2px 8px}.fold{font:400 16px/1.3 var(--font)}.toggle .emo{font:20px/1 var(--font);width:auto}.icon{font-size:20px;letter-spacing:-1px}
+.now>.ask{width:100%;border-radius:0}.dump{padding-block:2px 8px}.fold{font:400 16px/1.3 var(--font)}.toggle .emo{font:20px/1 var(--font);width:auto}.icon{font-size:20px;letter-spacing:-1px}
 .card,.now .card{border-radius:0;padding-block:2px 14px;background:var(--y);--dim:var(--yd);--fill:light-dark(#fff8,#343a41);position:relative}
 .now .card.sugg:not(.open){padding-block:0}.now .card.sugg::before{content:"";position:absolute;inset:0 var(--g) auto;height:1px;background:var(--line)}
 .card.sugg:not(.open) h2{font:400 17px/1.2 var(--font)}.card.sugg:not(.open) .act{padding-right:0;font-weight:700}.card.sugg:not(.open) .acts{margin:0 0 0 auto}
@@ -231,18 +230,18 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .area>.row,.area>.by,.area>.fold,.project,.buried{margin-inline:12px}.area>.by{padding-top:12px}.area>.fold{display:block}.area .bin{margin-right:0}
 .area .edit{margin-inline:-6px;--fill:light-dark(#eef0f2,#353b42);--dim:light-dark(#5d6772,#9ba4ad)}
 .buried{border-color:var(--line)}
-#find{border-radius:8px;background:none;box-shadow:inset 0 0 0 1px light-dark(#aab2ba,#4a525a);padding:8px 14px;margin-bottom:18px}#find::placeholder{color:var(--dim);opacity:1}
+#find::-webkit-search-cancel-button{filter:grayscale(1)}#find{border-radius:8px;background:none;box-shadow:inset 0 0 0 1px light-dark(#aab2ba,#4a525a);padding:8px 14px;margin-bottom:18px}#find::placeholder{color:var(--dim);opacity:1}
 /* adding */
 #plus{width:56px;height:56px;border-radius:50%;background:var(--sun);color:#1f262d;box-shadow:0 1px 2px #0003,0 6px 18px rgb(10 14 18/.24)}
 #add{inset:calc(50px + env(safe-area-inset-top)) 0 auto;padding-inline:12px}.box,.box:focus-within{background:light-dark(#fff,#15181b);color:var(--ink);border-radius:10px;box-shadow:inset 0 0 0 2px light-dark(#1f262d,#eceef0)}#input::placeholder{color:light-dark(#5d6772,#9ba4ad)}#input{font-size:18px}
 #go{border-radius:7px;width:40px;height:40px;margin:2px;background:light-dark(#1f262d,#ffcb3d);color:light-dark(#fff,#1f262d)}#guess{font-size:16px;font-weight:500;padding-inline:8px}
-.quick-go{border-radius:8px;background:var(--hot);color:var(--onhot)}.chip{border-radius:8px}#toast{border-radius:10px;background:light-dark(#1f262d,#343a41)}
+.row.quick{align-items:center;min-height:52px}.quick input{margin-left:31px}.quick-go{border-radius:8px;background:var(--hot);color:var(--onhot)}.chip{border-radius:8px}#toast{border-radius:10px;background:light-dark(#1f262d,#343a41)}
 #toast button{color:var(--sun)}
 .bar{background:light-dark(#1f262d,#22272b)}.bar div{border-radius:8px;background:#ffffff1f}.bar b{font:650 19px/1.1 var(--font)}.bar .over{background:var(--sun)}
 .lit{border-radius:0;animation-name:litb}@keyframes litb{0%,45%{background:light-dark(#ffe9a6,#4a4224)}}.now .dump .lit{animation-name:litc}@keyframes litc{0%,45%{background:light-dark(#fff,#4a4224)}}
 @media(max-width:345px){.ladder .act{font-size:14px;padding:0 1px}}
 /* dialogs */
-dialog{border-radius:14px;background:var(--raise);padding:18px 20px 20px;--fill:light-dark(#eef0f2,#353b42);--line:light-dark(#dde1e5,#3a4148)}dialog h2{font-size:22px}dialog label{font-size:15px}dialog input,dialog select,dialog textarea,.step{border-radius:8px}.end{border-color:var(--line)}
+dialog{border-radius:14px;background:var(--raise);padding:18px 20px 20px;--fill:light-dark(#eef0f2,#353b42);--line:light-dark(#dde1e5,#3a4148)}dialog h2{font-size:22px}dialog a{color:inherit;text-underline-offset:3px}dialog input[type=checkbox]{accent-color:var(--ok)}dialog label{font-size:15px}dialog input,dialog select,dialog textarea,.step{border-radius:8px}.end{border-color:var(--line)}
 select{appearance:none;-webkit-appearance:none;padding-right:30px!important;background-image:linear-gradient(45deg,#0000 50%,currentColor 50%),linear-gradient(-45deg,#0000 50%,currentColor 50%)!important;background-size:6px 6px!important;background-position:right 17px center,right 11px center!important;background-repeat:no-repeat!important}
 @media(hover:none){.row:has(>.meta:empty)>.rank+.rank,.area .rank+.rank{margin-right:-5px}}
 @media(max-width:999px){.area .toggle{gap:6px}.area h2 .n{font-size:15px;letter-spacing:-.01em}.area .toggle::after{margin-right:2px}.any h2{padding-top:12px}.day h2 .plus-here{margin-block:-12px}}
@@ -264,6 +263,6 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px!important;back
 }
 @media(hover:hover){.row{min-height:40px}.row .tick{height:40px}.name{padding:9px 0 8px}.meta{padding-top:10px}.rank{height:40px}
  /* the bin joins the arrows, so that the time or size keeps its place at the edge */
- .row:not(.edit)>:is(.rank,.bin){order:1}.row:not(.edit)>.meta{order:2}.row:not(.edit)>.bin{width:32px;height:40px;margin:0}
- .area .rank{opacity:0;order:1}.area .row:not(.edit)>.meta{order:2}.area .row:hover .rank,.area .rank:focus-visible{opacity:.75}
+ .row:not(.edit)>.bin{order:1;width:32px;height:40px;margin:0}
+ main .rank{opacity:0}main .row:hover .rank,main .rank:focus-visible{opacity:.75}main .row .rank:hover{opacity:1}
  .toggle{flex:0 1 auto}.toggle::after{margin-left:4px}.toggle+.plus-here{margin-left:auto!important}}
