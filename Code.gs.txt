@@ -6,7 +6,6 @@
 const TABS = {
   Tasks: ['id', 'name', 'state', 'area', 'tag', 'project', 'must', 'later', 'week', 'day', 'time', 'repeat', 'check', 'size', 'doneAt', 'text', 'changed', 'json'],
   Suggestions: ['id', 'item', 'state', 'kind', 'value', 'note'],
-  Usage: ['id', 'json'],
   Settings: ['name', 'value'],
   Calendar: ['key', 'event', 'was'], // which event belongs to which task, and how it looked when it was last written
 };
@@ -123,8 +122,6 @@ function sync_(q) {
     if (i < have) write_(s, i, rows[i]); else fresh[i - have] = rows[i];
   });
   if (fresh.length) { const r = s.getRange(s.getLastRow() + 1, 1, fresh.length, fresh[0].length); r.setNumberFormat('@'); r.setValues(safe_(fresh)); }
-  const u = tab_('Usage'), ids = rows_(u).map(r => r[0]);
-  (q.usage || []).forEach(x => { const i = ids.indexOf(x.id), v = [[x.id, JSON.stringify(x)]]; if (i < 0) { u.appendRow(v[0]); ids.push(x.id); } else u.getRange(i + 2, 1, 1, 2).setValues(v); });
   const config = config_(q.config); (q.settings || []).forEach(x => /^(calendar|hide) \S|^morning$/.test(x[0]) && set_(String(x[0]).slice(0, 300), String(x[1] || '').slice(0, 200)));
   return { ok: true, can: { ask: true, calendar: hasCalendar_(), claude: !!PropertiesService.getScriptProperties().getProperty('CLAUDE_TOKEN') }, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
 }
