@@ -8,6 +8,6 @@ A fast weekly task list. One box takes anything you type or paste, and tasks sit
 - Optional: the same script shows your Google Calendar meetings in the week, and keeps timed and yearly tasks in a calendar of its own, so that Google Calendar reminds you. It can change no other calendar. The permissions are in `appsscript.json.txt`.
 - This repository holds no tasks and no keys. Each device is connected once with a secret code.
 
-`core.js` reads typed text and merges edits, `store.js` keeps and syncs the data, `app.js` draws the screens, `theme.js` picks light or dark and `sw.js` makes it work offline.
+`core.js` reads typed text and merges edits, `store.js` keeps and syncs the data, `app.js` draws the screens, `donkey.js` lets the donkey find empty places to stand, `fun.css` holds his moves and the finishing animation, `theme.js` picks light or dark and `sw.js` makes it work offline.
 
 To set up a sheet, open the app and choose "Set up a new sheet".

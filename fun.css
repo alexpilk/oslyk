@@ -1,0 +1,47 @@
+/* finishing a task: the box pops, the line is drawn through the name, and a little straw flies */
+.just .tick::before{animation:pop .42s cubic-bezier(.3,1.5,.5,1)}@keyframes pop{0%{scale:.6}45%{scale:1.25}100%{scale:1}}
+.just .tick::after{animation:check .24s .06s ease-out backwards}@keyframes check{0%{clip-path:inset(100% 100% 0 0)}45%{clip-path:inset(70% 0 0 0)}100%{clip-path:inset(0)}}
+.just .name{color:var(--dim)}.just .name span+span{text-decoration:none!important}
+.strike{background:linear-gradient(currentColor,currentColor) 0 58%/0 1.5px no-repeat;animation:strike .34s .08s ease-out forwards}@keyframes strike{to{background-size:100% 1.5px}}
+.bit,.wisp{position:fixed;left:0;top:0;z-index:7;pointer-events:none;border-radius:2px}
+.bit{width:3px;height:11px;margin:-5px 0 0 -1px;background:light-dark(#c08a1c,#e6bd62)}.bit:nth-child(3n){background:light-dark(#23935f,#4fc48e);height:8px}.bit.in{background:light-dark(#6b4c00,#e6bd62)}.bit.in:nth-child(3n){background:light-dark(#1b7a4e,#4fc48e)}
+.wisp{width:14px;height:3px;margin:-1px 0 0 -7px;background:#d39c2c;box-shadow:2px 3px #b9831d,-2px -3px #e0ae45}
+
+/* the donkey */
+#donkey{position:absolute;left:0;top:0;z-index:1;pointer-events:none;clip-path:inset(-70px -30px 0);--out:light-dark(#3c4751,#4b5763);visibility:hidden;transition:visibility 0s .4s}
+#donkey.up{visibility:visible}
+.d-duck{height:100%;transform:translateY(104%);transition:transform .38s cubic-bezier(.5,0,.8,.5)}.up .d-duck{transform:none;transition:transform .55s cubic-bezier(.3,1.4,.5,1)}
+.d-turn{height:100%}.d-turn.left,.left .d-mark{transform:scaleX(-1)}.d-mark{transform-origin:126px 302px}
+#donkey svg{width:100%;height:100%;stroke:none;overflow:visible}
+.d-skin{fill:light-dark(#8f9da8,#94a2ad)}.d-far{fill:#768491}.d-shade{fill:#758390}.d-dark{fill:var(--out)}.d-pale{fill:#e6ded7}.d-dim{fill:#bcc1c4}
+.d-line{stroke:var(--out);stroke-width:var(--ln,6.5)}.d-mark{stroke:#fff;stroke-width:12}.d-pin{stroke:var(--out);stroke-width:10}.d-bale{fill:#e0ae45}.d-straw{stroke:#b9831d;stroke-width:7}
+.d-box{transition:transform .5s cubic-bezier(.4,0,.6,1),opacity .4s}.d-box.gone{transform:translate(-50px,-60px) rotate(-14deg);opacity:0}
+.d-hay{transform:scale(0);transform-origin:624px 740px;transition:transform .3s}.d-mouth .d-straw{opacity:0}
+.d-leg,.d-head,.d-tail,.d-ear,.d-eyes{transform-box:view-box}
+.d-head{transform-origin:270px 480px}.d-tail{transform-origin:86px 494px}.d-ear1{transform-origin:312px 224px}.d-ear2{transform-origin:462px 196px}.d-eyes{transform-origin:0 348px}
+.d-l1{transform-origin:188px 620px}.d-l2{transform-origin:386px 610px}.d-l3{transform-origin:114px 600px}.d-l4{transform-origin:300px 620px}
+.ear .d-ear1{animation:flick .7s}.ear .d-ear2{animation:flick .7s .12s reverse}@keyframes flick{25%{transform:rotate(-13deg)}50%{transform:rotate(5deg)}75%{transform:rotate(-7deg)}}
+.tail .d-tail{animation:swish .5s 3 ease-in-out}@keyframes swish{35%{transform:rotate(24deg)}75%{transform:rotate(-7deg)}}
+.blink .d-eyes{animation:blink .22s 2 .1s}@keyframes blink{50%{transform:scaleY(.08)}}
+.nap .d-eyes{transform:scaleY(.09);transition:transform .5s}.nap .d-head{animation:doze 3s 3 ease-in-out}@keyframes doze{50%{transform:translateY(12px) rotate(2deg)}}
+.walk .d-a{animation:step .62s infinite ease-in-out}.walk .d-b{animation:step .62s -.31s infinite ease-in-out}@keyframes step{0%,100%{transform:rotate(15deg)}50%{transform:rotate(-15deg)}}
+.walk .d-all{animation:bob .31s infinite alternate ease-in-out}@keyframes bob{to{transform:translateY(-9px)}}.walk .d-tail{animation:swish 1.24s infinite ease-in-out}
+.eat .d-hay{animation:hay 6s}@keyframes hay{0%{transform:scale(0)}6%,18%{transform:scale(1)}46%{transform:scale(.62)}56%,100%{transform:scale(0)}}
+.eat .d-head{animation:graze 6s ease-in-out}@keyframes graze{0%,8%{transform:none}18%{transform:translate(26px,72px) rotate(20deg)}24%{transform:translate(26px,62px) rotate(17deg)}30%{transform:translate(26px,72px) rotate(20deg)}36%{transform:translate(26px,62px) rotate(17deg)}42%{transform:translate(26px,72px) rotate(20deg)}54%,100%{transform:none}}
+.eat .d-mouth .d-straw{animation:straw 6s step-end}@keyframes straw{0%{opacity:0}30%{opacity:1}94%{opacity:0}}
+.eat .d-mouth{animation:chew .4s 2.9s 6 ease-in-out}@keyframes chew{50%{transform:translate(-5px,7px)}}
+.hop .d-all{animation:hop .6s 3 cubic-bezier(.3,0,.6,1)}@keyframes hop{40%{transform:translateY(-95px) rotate(-5deg)}80%{transform:none}}.hop .d-ear1{animation:flick .6s 3}
+@media(prefers-reduced-motion:reduce){#donkey *{animation:none!important;transition:none!important}}
+
+/* done: how much of this week is finished, and in which category */
+.summary{border-bottom:1px solid var(--line);padding:4px 0 26px;margin-bottom:20px}.hue{--c:light-dark(oklch(70% calc(.13*var(--k)) var(--h)),oklch(68% calc(.12*var(--k)) var(--h)))}
+.summary .total{margin:0 0 14px;font-size:17px;color:var(--dim)}.summary .total b{font:650 40px/1 var(--font);letter-spacing:-.02em;color:var(--ink);margin-right:7px}
+.share{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:center;min-height:30px}.share .emo{width:22px}.share .n{color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}.share .label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--c)}.with-ring .share{grid-template-columns:9px 22px minmax(0,1fr) auto}
+.with-ring{display:flex;align-items:center;gap:28px}.with-ring .shares{flex:1;max-width:300px}
+.ring{position:relative;flex:none;width:148px;height:148px;display:grid;place-content:center;justify-items:center;line-height:1.1}.ring svg{position:absolute;inset:0;width:100%;height:100%;rotate:-90deg}.ring circle{stroke-width:13;stroke-linecap:butt;stroke:var(--c)}.ring .rest{stroke:var(--fill)}
+.ring b{font:650 40px/1 var(--font);letter-spacing:-.02em}.ring small{font-size:14px;color:var(--dim)}
+.shares.bars .share{grid-template-columns:22px 96px minmax(0,1fr) 54px}.shares.bars .n{text-align:right}
+.track{display:flex;height:12px;gap:2px}.track i{height:100%;background:var(--c);border-radius:0 4px 4px 0}.track i.rest{background:var(--fill)}.track i:has(+i){border-radius:0}
+.strip{display:flex;gap:2px;height:6px;margin:0 0 6px}.strip i{background:var(--c)}.strip i:last-child{border-radius:0 3px 3px 0}
+@media(max-width:639px){.with-ring{gap:20px}.ring{width:128px;height:128px}.ring b{font-size:34px}}

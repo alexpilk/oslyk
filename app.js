@@ -145,6 +145,30 @@ function takeOne(it, extra) {
   const copy = store.add({ text: it.text, name: it.name, area: it.area, tag: it.tag || '', size: it.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: C.monday(today), src: 'repeat', ...extra });
   return { next, back: () => { store.set(copy.id, { state: 'dropped', src: 'undone' }); if (before) store.set(it.id, before); } };
 }
+// The tick is saved at once. The row stays for a moment while it is crossed out, and then moves to its place among the finished ones.
+const calm = matchMedia('(prefers-reduced-motion:reduce)'), todo = () => onDay(today).filter(x => !x.meeting).length;
+function complete(r, save) {
+  if (r.classList.contains('done')) return; // a second tap on the same box
+  const b = r.querySelector('.tick').getBoundingClientRect(), from = { x: b.left + b.width / 2, y: b.top + b.height / 2 }, had = todo(), must = r.classList.contains('must'), panel = !!r.closest('.dump, .card'), name = r.querySelector('button.name>.emo+span');
+  r.classList.add('done'); if (!calm.matches) { r.classList.add('just'); if (name) name.firstChild.replaceWith(el('span', { className: 'strike' }, name.firstChild.textContent)); }
+  ui.hold = true; try { save(); } finally { ui.hold = false; }
+  const last = had > 0 && !todo(); if (last) $('toast').querySelector('span').textContent += '. That was all for today'; if (!calm.matches) straw(from, last ? 22 : must ? 14 : 8, panel);
+  clearTimeout(ui.settle); ui.settle = setTimeout(() => { settle(); Donkey.feed(from, last); }, calm.matches ? 130 : 460);
+}
+function straw({ x, y }, n, panel) {
+  const box = document.body.appendChild(el('div', { ariaHidden: 'true' }));
+  for (let i = 0; i < n; i++) {
+    const a = (i + Math.random()) / n * 6.283, far = (n > 8 ? 34 : 24) + Math.random() * (n > 14 ? 60 : 24), dx = Math.cos(a) * far, dy = Math.sin(a) * far, turn = Math.random() * 360, at = (k, t, s) => `translate(${x + dx * k}px, ${y + dy * k + t}px) rotate(${turn + k * 160}deg) scale(${s})`;
+    box.append(el('i', { className: 'bit' + (panel ? ' in' : '') })); box.lastChild.animate([{ transform: at(.25, 0, .4), opacity: 1 }, { transform: at(.9, -4, 1), opacity: 1, offset: .75 }, { transform: at(1.05, 16, .7), opacity: 0 }], { duration: 620 + Math.random() * 240, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'forwards' });
+  }
+  setTimeout(() => box.remove(), 900);
+}
+// Draws the page again, and lets the rows glide to their new places.
+function settle() {
+  const rows = () => [...main.querySelectorAll('.row[data-id], .row[data-done]')].map(n => [n.dataset.id || n.dataset.done, n, n.getBoundingClientRect()]), was = new Map(rows().map(([id, , b]) => [id, b]));
+  if (ui.edit) movedOn = performance.now(); render(); if (calm.matches) return;
+  for (const [id, n, b] of rows()) { const a = was.get(id), d = a && a.top - b.top; if (d && Math.abs(d) < 420 && Math.abs(a.left - b.left) < 20) n.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.3,0,.2,1)' }); else if (!a && n.dataset.done) n.animate([{ opacity: 0 }, { opacity: 1 }], 260); }
+}
 const series = it => !!it.repeat && !!it.day && it.state === 'open';
 function finish(it) {
   if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today, day: it.day, time: it.time || '' }); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
@@ -327,7 +351,7 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 // --- rows ---
 const ICON = { calendar: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4', hide: 'M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12 3.5 12M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M5 19 19 5', bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
-const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
+const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => complete(r(), () => { if (ui.edit === it.id) nextUp(it); else setEdit(); finish(it); }) });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
 // The arrows move a task one step up or down, the same everywhere. A repeat can't leave the week, and a task that waits for a later day has none.
 function arrows(it) {
@@ -349,7 +373,7 @@ const eventName = (e, id, on) => el('button', { className: 'name', ariaExpanded:
 function eventRow(e) {
   const gone = e.day === today && e.time && (e.end || e.time) <= clock(), on = ui.event === e.id;
   const r = el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) },
-    el('button', { className: 'tick', ariaLabel: 'Done: ' + e.name, onclick: () => { saveName(); setEdit(); r.classList.add('done'); setTimeout(() => finishEvent(e), 130); } }),
+    el('button', { className: 'tick', ariaLabel: 'Done: ' + e.name, onclick: () => complete(r, () => { saveName(); setEdit(); finishEvent(e); }) }),
     eventName(e, e.id, on), on ? act('Hide', () => hideEvent(e)) : [el('span', { className: 'meta' }, calendarIcon(), e.time && '\u2002' + e.time), el('button', { className: 'bin', title: 'Hide every time', ariaLabel: 'Hide ' + e.name, onclick: () => hideEvent(e) }, icon('hide'))]);
   return r;
 }
@@ -357,7 +381,7 @@ function eventRow(e) {
 const doneRow = (it, meta = '') => {
   if (it.cal) return el('div', { className: 'row done event' }, untick(it), eventName(it, it.id, ui.event === it.id), el('span', { className: 'meta' }, calendarIcon(), meta && '\u2002' + meta), el('span', { className: 'bin none' }));
   if (ui.edit === it.id) return doneEditor(it);
-  return el('div', { className: 'row done' }, untick(it), el('button', { className: 'name', onclick: () => open(it.id) }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
+  return el('div', { className: 'row done', 'data-done': it.id }, untick(it), el('button', { className: 'name', onclick: () => open(it.id) }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
 };
 const untick = it => el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => { saveName(); setEdit(); reopen(store.items.get(it.id)); } });
 
@@ -473,7 +497,7 @@ function week() {
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
   const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Tasks for this week without a day stand here. Move them up from Plan with ↑.'))); s.dataset.drop = 'any';
-  const follow = followUps(wide); if (wide) now.append(s, follow, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
+  const follow = followUps(wide); if (wide) now.append(s, follow);
   const day = d => {
     const l = onDay(d, laid()), done = doneOn(d), past = d < today;
     const list = el('div', { className: 'tasks' }, quickRow('day:' + d), [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '' })),
@@ -595,12 +619,27 @@ function planning() {
 }
 
 // --- done: everything finished, newest first ---
+// How much of this week is finished. What is left is what Plan calls Must and This week; a meeting counts once it is ticked.
+function summary(l) {
+  const wk = C.monday(today), top = picked(), sums = new Map(areas().map(a => [a, { a, done: 0, all: 0 }])), put = (x, done) => { const s = sums.get(x.area) || sums.get('Other'); s.all++; s.done += done; };
+  l.forEach(x => x.doneAt && C.monday(x.doneAt) === wk && put(x, 1)); all().forEach(x => top.has(x.id) && !x.meeting && put(x, 0));
+  const list = [...sums.values()].filter(s => s.all), done = list.reduce((n, s) => n + s.done, 0), total = list.reduce((n, s) => n + s.all, 0), most = Math.max(...list.map(s => s.all)); if (!total) return null;
+  const face = s => [el('span', { className: 'emo', ariaHidden: 'true' }, emo({ area: s.a })), el('span', { className: 'label' }, s.a)], count = s => el('span', { className: 'n' }, `${s.done} of ${s.all}`), part = (s, cls, n) => n > 0 && el('i', { className: cls, style: `width:${n / most * 100}%` });
+  if (ui.form === 'bars') return el('section', { className: 'summary' }, el('p', { className: 'total' }, el('b', {}, String(done)), `of ${total} done this week`),
+    el('div', { className: 'shares bars chart' }, list.map(s => el('div', { className: 'share hue', style: tint(s.a) }, face(s), el('span', { className: 'track', ariaHidden: 'true' }, part(s, '', s.done), part(s, 'rest', s.all - s.done)), count(s)))));
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), round = 2 * Math.PI * 60, gap = 2.5; svg.setAttribute('viewBox', '0 0 134 134'); svg.setAttribute('aria-hidden', 'true'); let at = 0;
+  const arc = (n, cls, style) => { if (!n) return; const c = document.createElementNS(NS, 'circle'), len = n / total * round; for (const [k, v] of [['cx', 67], ['cy', 67], ['r', 60], ['class', cls], ['stroke-dasharray', `${Math.max(1, len - (n < total ? gap : 0))} ${round}`], ['stroke-dashoffset', -at]]) c.setAttribute(k, v); c.style = style; svg.append(c); at += len; };
+  list.forEach(s => arc(s.done, 'hue', tint(s.a))); arc(total - done, 'rest', '');
+  return el('section', { className: 'summary with-ring' }, el('div', { className: 'ring chart' }, svg, el('b', {}, String(done)), el('small', {}, `of ${total} done`)), el('div', { className: 'shares' }, list.map(s => el('div', { className: 'share hue', style: tint(s.a) }, el('i', { className: 'dot' }), face(s), count(s)))));
+}
 function history() {
   const by = new Map(), l = all().filter(x => x.state === 'done' && !x.split && shown(x));
   for (const x of l) { const k = x.doneAt ? C.monday(x.doneAt) : ''; (by.get(k) || by.set(k, []).get(k)).push(x); }
-  const weeks = [...by].sort((a, b) => b[0].localeCompare(a[0])), max = ui.open.older ? 999 : 8, wk = C.monday(today);
+  const weeks = [...by].sort((a, b) => b[0].localeCompare(a[0])), max = ui.open.older ? 999 : 8, wk = C.monday(today), most = Math.max(...[...by.values()].map(x => x.length));
+  // A thin line per week, as long as the week was full, in the colours of its categories.
+  const strip = items => el('div', { className: 'strip', ariaHidden: 'true' }, areas().map(a => [a, items.filter(x => x.area === a).length]).filter(([, n]) => n).map(([a, n]) => el('i', { className: 'hue', title: `${a} ${n}`, style: `${tint(a)};width:${n / most * 100}%` })));
   const name = k => (!k ? 'No date' : k === wk ? 'This week' : k === C.addDays(wk, -7) ? 'Last week' : `${niceDate(k)} – ${niceDate(C.addDays(k, 6))}${k.slice(0, 4) !== today.slice(0, 4) ? ' ' + k.slice(0, 4) : ''}`);
-  const out = weeks.slice(0, max).map(([k, items]) => el('section', { className: 'past-week' }, el('h2', {}, name(k), el('span', { className: 'n' }, String(items.length))),
+  const out = weeks.slice(0, max).map(([k, items]) => el('section', { className: 'past-week' }, el('h2', {}, name(k), el('span', { className: 'n' }, String(items.length))), strip(items),
     items.sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') || byOrder(b, a)).map((x, i) => { const d = x.doneAt; return doneRow(x, d && (!i || items[i - 1].doneAt !== d) ? `${dayName(d)} ${+d.slice(8)}` : ''); })));
   if (weeks.length > max) out.push(el('button', { className: 'fold', onclick: () => { ui.open.older = true; render(); } }, 'Show older'));
   if (!l.length) out.push(el('p', { className: 'small' }, 'Tasks you finish will show up here.'));
@@ -608,7 +647,7 @@ function history() {
   const when = x => x.t?.state || 0, gone = all().filter(x => x.state === 'dropped' && x.src !== 'undone' && !x.cal && shown(x) && when(x) > Date.now() - 2592e6).sort((a, b) => when(b) - when(a)), openGone = ui.open.gone;
   if (gone.length) out.push(el('section', { className: 'deleted' }, el('button', { className: 'fold', ariaExpanded: String(!!openGone), onclick: () => { ui.open.gone = !openGone; render(); } }, openGone ? 'Hide deleted' : `Deleted (${gone.length})`),
     openGone && gone.map(x => el('div', { className: 'row' }, el('span', { className: 'name' }, named(x)), act('Put back', () => restore(x))))));
-  return [el('div', { className: 'history' }, out)];
+  return [el('div', { className: 'history' }, summary(l), out)];
 }
 
 // --- dialogs ---
@@ -782,7 +821,7 @@ addEventListener('touchmove', e => { if (drag?.on || drag?.swipe) e.preventDefau
 function endDrag() { if (!drag) return; clearTimeout(drag.timer); clearInterval(drag.scroll); document.body.classList.remove('dragging'); drag.ghost?.remove(); drag.line?.remove(); drag.bar?.remove(); drag.r.classList.remove('lifted', 'swipe', 'left', 'far'); drag.zone?.classList.remove('over'); drag = null; }
 addEventListener('pointercancel', endDrag);
 addEventListener('pointerup', e => {
-  if (!drag || e.pointerId !== drag.id) return; const d = drag; if (d.swipe) { hush(); endDrag(); if (Math.abs(d.dx) > 88) (d.dx > 0 ? finish : remove)(d.it); return; }
+  if (!drag || e.pointerId !== drag.id) return; const d = drag; if (d.swipe) { hush(); endDrag(); if (Math.abs(d.dx) > 88) d.dx > 0 ? complete(d.r, () => finish(d.it)) : remove(d.it); return; }
   const on = d.on, z = d.zone, land = d.spot, moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 5; endDrag(); if (!on) return;
   hush();
   if (!z || !moved) return; const where = z.dataset.drop, day = where === 'any' ? '' : where.slice(4);
@@ -793,7 +832,7 @@ const stop = e => { e.stopPropagation(); e.preventDefault(); };
 
 // --- frame ---
 function render() {
-  if (drag?.on || drag?.swipe) return;
+  if (drag?.on || drag?.swipe || ui.hold) return; clearTimeout(ui.settle);
   // Changes from other devices must not take away a name that is being typed.
   const typed = document.activeElement?.id === 'name' ? document.activeElement : null, caret = typed?.selectionStart; if (typed && ui.edit === typed.dataset.id && typed.value.trim() !== store.items.get(ui.edit)?.name) return;
   if (document.activeElement?.matches('#when, .area-pick, .how')) return; // nor close a picker, or an answer to Claude
@@ -806,6 +845,7 @@ function render() {
   if (typing) { q.focus({ preventScroll: true }); q.setSelectionRange(at, at); }
   if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); }
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
+  Donkey.load(todo()); Donkey.look();
 }
 function newDay() {
   // Before week-12 a task could be prioritised without being in the week. Those move into Any day.
