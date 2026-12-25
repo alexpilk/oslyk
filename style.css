@@ -83,6 +83,13 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .act{min-height:44px;padding:0 14px;border-radius:12px;background:var(--fill);font-size:15px;font-weight:500}.act.main{background:var(--ink);color:var(--bg)}.act.bad{background:none;color:var(--bad)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.end{justify-content:flex-end;border-top:1px solid var(--fill);padding-top:14px}
 
+/* follow-ups */
+.follow{padding:0 20px;border-bottom:1px solid var(--line)}.follow .toggle{min-height:48px}.follow .toggle .n{font-weight:350;color:var(--dim);opacity:1}.follow>.small{margin:0 0 12px}.follow .due .meta{color:inherit;font-weight:600}
+.now .follow{border:0;padding:0;margin-top:6px}
+.how{display:block;width:100%;margin-top:6px;border:0;border-radius:12px;padding:10px 12px;background:var(--fill);font-size:16px;line-height:1.35;resize:vertical}.how::placeholder{color:var(--dim);opacity:1}
+.ask-line .how{flex:1 1 100%}.card .pair .act{white-space:nowrap}.link{text-decoration:underline;font-size:inherit;color:var(--ink)}
+@media(hover:hover){.follow:hover .plus-here{opacity:1}}
+
 /* the week */
 .week{padding:6px 0 0}.next{margin-left:20px!important}
 .day{display:grid;grid-template-columns:62px minmax(0,1fr);border-bottom:1px solid var(--line);padding:5px 20px;min-height:55px}
