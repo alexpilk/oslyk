@@ -623,10 +623,8 @@ function planning() {
 function summary(l) {
   const wk = C.monday(today), top = picked(), sums = new Map(areas().map(a => [a, { a, done: 0, all: 0 }])), put = (x, done) => { const s = sums.get(x.area) || sums.get('Other'); s.all++; s.done += done; };
   l.forEach(x => x.doneAt && C.monday(x.doneAt) === wk && put(x, 1)); all().forEach(x => top.has(x.id) && !x.meeting && put(x, 0));
-  const list = [...sums.values()].filter(s => s.all), done = list.reduce((n, s) => n + s.done, 0), total = list.reduce((n, s) => n + s.all, 0), most = Math.max(...list.map(s => s.all)); if (!total) return null;
-  const face = s => [el('span', { className: 'emo', ariaHidden: 'true' }, emo({ area: s.a })), el('span', { className: 'label' }, s.a)], count = s => el('span', { className: 'n' }, `${s.done} of ${s.all}`), part = (s, cls, n) => n > 0 && el('i', { className: cls, style: `width:${n / most * 100}%` });
-  if (ui.form === 'bars') return el('section', { className: 'summary' }, el('p', { className: 'total' }, el('b', {}, String(done)), `of ${total} done this week`),
-    el('div', { className: 'shares bars chart' }, list.map(s => el('div', { className: 'share hue', style: tint(s.a) }, face(s), el('span', { className: 'track', ariaHidden: 'true' }, part(s, '', s.done), part(s, 'rest', s.all - s.done)), count(s)))));
+  const list = [...sums.values()].filter(s => s.all), done = list.reduce((n, s) => n + s.done, 0), total = list.reduce((n, s) => n + s.all, 0); if (!total) return null;
+  const face = s => [el('span', { className: 'emo', ariaHidden: 'true' }, emo({ area: s.a })), el('span', { className: 'label' }, s.a)], count = s => el('span', { className: 'n' }, `${s.done} of ${s.all}`);
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), round = 2 * Math.PI * 60, gap = 2.5; svg.setAttribute('viewBox', '0 0 134 134'); svg.setAttribute('aria-hidden', 'true'); let at = 0;
   const arc = (n, cls, style) => { if (!n) return; const c = document.createElementNS(NS, 'circle'), len = n / total * round; for (const [k, v] of [['cx', 67], ['cy', 67], ['r', 60], ['class', cls], ['stroke-dasharray', `${Math.max(1, len - (n < total ? gap : 0))} ${round}`], ['stroke-dashoffset', -at]]) c.setAttribute(k, v); c.style = style; svg.append(c); at += len; };
   list.forEach(s => arc(s.done, 'hue', tint(s.a))); arc(total - done, 'rest', '');

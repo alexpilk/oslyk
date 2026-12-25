@@ -35,13 +35,10 @@
 
 /* done: how much of this week is finished, and in which category */
 .summary{border-bottom:1px solid var(--line);padding:4px 0 26px;margin-bottom:20px}.hue{--c:light-dark(oklch(70% calc(.13*var(--k)) var(--h)),oklch(68% calc(.12*var(--k)) var(--h)))}
-.summary .total{margin:0 0 14px;font-size:17px;color:var(--dim)}.summary .total b{font:650 40px/1 var(--font);letter-spacing:-.02em;color:var(--ink);margin-right:7px}
 .share{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:center;min-height:30px}.share .emo{width:22px}.share .n{color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}.share .label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--c)}.with-ring .share{grid-template-columns:9px 22px minmax(0,1fr) auto}
 .with-ring{display:flex;align-items:center;gap:28px}.with-ring .shares{flex:1;max-width:300px}
 .ring{position:relative;flex:none;width:148px;height:148px;display:grid;place-content:center;justify-items:center;line-height:1.1}.ring svg{position:absolute;inset:0;width:100%;height:100%;rotate:-90deg}.ring circle{stroke-width:13;stroke-linecap:butt;stroke:var(--c)}.ring .rest{stroke:var(--fill)}
 .ring b{font:650 40px/1 var(--font);letter-spacing:-.02em}.ring small{font-size:14px;color:var(--dim)}
-.shares.bars .share{grid-template-columns:22px 96px minmax(0,1fr) 54px}.shares.bars .n{text-align:right}
-.track{display:flex;height:12px;gap:2px}.track i{height:100%;background:var(--c);border-radius:0 4px 4px 0}.track i.rest{background:var(--fill)}.track i:has(+i){border-radius:0}
 .strip{display:flex;gap:2px;height:6px;margin:0 0 6px}.strip i{background:var(--c)}.strip i:last-child{border-radius:0 3px 3px 0}
 @media(max-width:639px){.with-ring{gap:20px}.ring{width:128px;height:128px}.ring b{font-size:34px}}
