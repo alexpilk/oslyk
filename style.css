@@ -67,7 +67,6 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 
 .name small,.line small{display:block;font-size:13px;color:var(--dim);font-weight:350}.line small a{color:inherit;margin-left:4px}
 .cal-mark{display:inline-grid;vertical-align:-3px}.cal-mark svg{width:16px;height:16px}.bin.none{visibility:hidden}.event .act{min-height:38px;font-size:14px;margin:4px 0 4px 8px}
-.tune{margin-left:auto;display:flex;align-items:center;white-space:nowrap}.tune b{font-weight:500;font-size:14px;min-width:66px;text-align:center}.tune button{width:40px;height:40px;font-size:20px;background:var(--fill)}.tune button:disabled{opacity:.35}
 
 /* the dump */
 .now{--must:light-dark(#fff3cc,#5d5122);background:var(--y);color:var(--yi);padding:4px 20px 14px;--dim:var(--yd);--tick:var(--yi);--fill:light-dark(#ffe08a,#4a535e)}
@@ -158,7 +157,7 @@ dialog input,dialog select,dialog textarea{width:100%;min-height:46px;border:0;b
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.step{display:flex;align-items:center;margin-top:4px;background:var(--fill);border-radius:12px}.step button{width:44px;height:46px;font-size:22px}.step span{flex:1;text-align:center;white-space:nowrap}
 dialog .check{display:flex;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:18px}dialog .check input{width:22px;min-height:22px;margin:0;flex:none}
 dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:6px}.cal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.end .gap{flex:1}.part{margin-top:18px;border-top:1px solid var(--fill);padding-top:8px}[hidden]{display:none!important}
+.end .gap{flex:1}[hidden]{display:none!important}
 .hidden-one{display:flex;align-items:center;gap:10px;padding:5px 0}.hidden-one span{flex:1;overflow-wrap:anywhere}
 .steps{padding-left:22px;margin:0}.steps li{margin:10px 0}
 

@@ -85,7 +85,7 @@
   // A repeat on several weekdays also gets `days`, one date for each, and parseNote makes a task of each. `implied` marks a day that only the time gave.
   function parse(raw, today, model, now = '00:00') {
     const text = raw.replace(/^\s*(?:[*•]|-(?!-)|\[[ x]?\])\s*/i, '').trim();
-    const o = { text, name: '', area: '', tag: '', later: false, must: false, state: 'open', day: '', time: '', repeat: '', project: '', check: '', meeting: false };
+    const o = { text, name: '', area: '', tag: '', later: false, must: false, state: 'open', day: '', time: '', repeat: '', check: '', meeting: false };
     let s = english(text);
     const cut = re => { const m = s.match(re); if (m) s = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); return m; };
 
@@ -161,11 +161,10 @@
       if (o.time && !dated) { o.day = o.time < now ? addDays(today, 1) : today; o.implied = true; }
       else if (o.time && !o.day && o.repeat) o.day = today;
     }
-    if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
     o.name = s || text;
     if (o.state === 'waiting') followUp(o, today);
     o.meeting = !!o.time && /\b(standup|stand-up|sync|meeting|meet|1:1|retro|planning|demo|call with)\b/i.test(o.name);
-    if (!o.area) o.area = guessArea(o.project ? o.project + ' ' + o.name : o.name, model);
+    if (!o.area) o.area = guessArea(o.name, model);
     o.size = o.meeting ? 30 : guessSize(text);
     return o;
   }

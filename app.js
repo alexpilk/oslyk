@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...kids) => {
   n.append(...kids.flat().filter(k => k != null && k !== false)); return n;
 };
 const ui = { screen: 'week', hide: false, open: {}, find: '', edit: null };
-let today = C.iso(new Date()), model = new Map(), opened = performance.now(), openedAt = Date.now();
+let today = C.iso(new Date()), model = new Map();
 const store = new Store(() => { if (!ui.quick || document.activeElement !== ui.quick.input) render(); });
 try { ui.hide = localStorage.getItem('tasks.hide') === '1'; } catch {}
 
@@ -42,7 +42,7 @@ function setStep(it, to) {
   if (it.later) Object.assign(p, { from: '', carried: 0, order: between(anyDay(), Infinity) });
   if (day !== (it.day || '')) Object.assign(p, { day, time: '' });
   if (!series(it)) p.week = C.monday(day || today);
-  change(it.id, p, `${STEP[to]}: ${label(it)}`, 'step_' + to);
+  change(it.id, p, `${STEP[to]}: ${label(it)}`);
 }
 // What was not done on its day, or in its week, says so until it is finished, moved down or given a later day.
 function carriedText(it) {
@@ -88,8 +88,7 @@ function eventsOn(d) {
 // Its id comes from the meeting, so two devices ticking it make one item.
 function finishEvent(e) {
   const id = 'ev-' + e.id, p = { name: e.name, area: e.area, tag: e.tag, state: 'done', doneAt: e.day, day: e.day, time: e.time, end: e.end }; ui.event = null;
-  if (store.items.has(id)) store.set(id, p); else store.add({ ...p, text: e.name, project: '', size: 30, must: false, later: false, repeat: '', check: '', week: '', meeting: true, cal: true, src: 'calendar' }, id);
-  store.count('done'); toast('Done', () => store.set(id, { state: 'dropped' })); render();
+  if (store.items.has(id)) store.set(id, p); else store.add({ ...p, text: e.name, size: 30, must: false, later: false, repeat: '', check: '', week: '', meeting: true, cal: true, src: 'calendar' }, id); toast('Done', () => store.set(id, { state: 'dropped' })); render();
 }
 const fromCalendar = (e, more = '') => (e.time ? `${e.time}–${e.end}` : 'All day') + ', from your calendar' + more;
 const calendarIcon = () => el('span', { className: 'cal-mark', title: 'From your calendar', role: 'img', ariaLabel: 'From your calendar' }, icon('calendar'));
@@ -124,10 +123,9 @@ function toast(text, back, also) { // also: a second choice, such as “Delete a
   t.replaceChildren(el('span', {}, text)); if (also) t.append(el('button', { id: 'also', onclick: () => { t.classList.remove('on'); also[1](); } }, also[0])); if (back) t.append(el('button', { id: 'undo', onclick: doUndo }, 'Undo'));
   t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 7000);
 }
-function doUndo() { const u = undo; undo = null; $('toast').classList.remove('on'); if (u) { u(); store.count('undo'); render(); } }
-function change(id, patch, text, name) {
+function doUndo() { const u = undo; undo = null; $('toast').classList.remove('on'); if (u) { u(); render(); } }
+function change(id, patch, text) {
   const before = store.set(id, patch); if (!before) return;
-  if (name) store.count(name);
   if (text) toast(text, () => store.set(id, before));
   render();
 }
@@ -139,33 +137,33 @@ document.addEventListener('click', e => { if (performance.now() - movedOn < 300 
 // One time of a repeat, taken out of the series as a task of its own. The series goes on to its next date.
 function takeOne(it, extra) {
   const next = C.nextDue(it, today), before = store.set(it.id, { day: next, week: '', missed: 0, ...(extra.state === 'done' ? { lastDone: today, must: false } : {}) });
-  const copy = store.add({ text: it.text, name: it.name, area: it.area, tag: it.tag || '', project: it.project || '', size: it.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: C.monday(today), src: 'repeat', ...extra });
+  const copy = store.add({ text: it.text, name: it.name, area: it.area, tag: it.tag || '', size: it.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: C.monday(today), src: 'repeat', ...extra });
   return { next, back: () => { store.set(copy.id, { state: 'dropped', src: 'undone' }); if (before) store.set(it.id, before); } };
 }
 const series = it => !!it.repeat && !!it.day && it.state === 'open';
 function finish(it) {
-  if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today, day: it.day, time: it.time || '' }); store.count('done'); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
-  change(it.id, { state: 'done', doneAt: today }, 'Done', 'done');
+  if (it.repeat) { const { next, back } = takeOne(it, { state: 'done', doneAt: today, day: it.day, time: it.time || '' }); toast(`Done. Back ${niceDate(next)}`, back); return render(); }
+  change(it.id, { state: 'done', doneAt: today }, 'Done');
 }
-const drop = it => change(it.id, { state: 'dropped' }, `Deleted ${label(it)}`, 'dropped');
+const drop = it => change(it.id, { state: 'dropped' }, `Deleted ${label(it)}`);
 // Deleting a repeat leaves out this one time; deleting all of them is offered next to it.
 function skip(it) {
-  const before = store.set(it.id, { day: C.nextDue(it, today), week: '', missed: 0 }); store.count('skipped');
+  const before = store.set(it.id, { day: C.nextDue(it, today), week: '', missed: 0 });
   toast(`Skipped once: ${label(it)}`, () => before && store.set(it.id, before), ['Delete all', () => { if (before) store.set(it.id, before); drop(it); }]); render();
 }
 const remove = it => (series(it) ? skip(it) : drop(it));
 // Unticking a repeat that was just finished takes the series back to that time.
 function reopen(it) {
-  if (it.cal) return change(it.id, { state: 'dropped' }, `Not done: ${label(it)}`, 'reopened');
+  if (it.cal) return change(it.id, { state: 'dropped' }, `Not done: ${label(it)}`);
   const s = it.src === 'repeat' && it.day && all().find(x => x.repeat && x.state === 'open' && x.text === it.text && x.area === it.area && x.lastDone === it.doneAt);
   if (!s) return reopenOne(it);
-  const a = store.set(it.id, { state: 'dropped', src: 'undone' }), b = store.set(s.id, { day: it.day, lastDone: '' }); store.count('reopened');
+  const a = store.set(it.id, { state: 'dropped', src: 'undone' }), b = store.set(s.id, { day: it.day, lastDone: '' });
   toast(`${label(s)} is open again`, () => { store.set(it.id, a); if (b) store.set(s.id, b); }); render();
 }
-const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, must: !!it.must && !it.later, pri: '', week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
+const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, must: !!it.must && !it.later, pri: '', week: C.monday(today), fresh: false }, `${label(it)} is open again`);
 function restore(it) {
   const state = it.doneAt ? 'done' : it.check ? 'waiting' : 'open', old = state === 'open' && it.day && it.day < today && !it.repeat;
-  change(it.id, { state, ...(old ? { day: '', time: '', from: it.from || it.day } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`, 'restored');
+  change(it.id, { state, ...(old ? { day: '', time: '', from: it.from || it.day } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`);
 }
 // Give a task a day, or '' for some time this week. A task from the dump brings up the next one, so the dump can be sorted in one go.
 function plan(it, day, extra = {}) {
@@ -173,24 +171,23 @@ function plan(it, day, extra = {}) {
   if (series(it)) {
     setEdit(); // one time of it leaves the series, so there is nothing left to set here
     if (day === lateFor(it)) return change(it.id, extra) ?? render();
-    const all = () => { back(); change(it.id, { day: day || it.day, missed: 0, ...('time' in extra ? { time: extra.time } : {}) }, `Moved all: ${label(it)}`, 'to_day'); };
-    const { back } = takeOne(it, { day, time: day ? it.time : '', must: isMust(it), meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra }); store.count(day ? 'to_day' : 'to_week');
+    const all = () => { back(); change(it.id, { day: day || it.day, missed: 0, ...('time' in extra ? { time: extra.time } : {}) }, `Moved all: ${label(it)}`); };
+    const { back } = takeOne(it, { day, time: day ? it.time : '', must: isMust(it), meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra });
     toast(`Moved once: ${label(it)}`, back, day && ['Move all', all]); return render();
   }
   const again = it.later || day > today; // a new start, so it no longer counts as carried over
-  change(it.id, { day, time: day ? it.time : '', later: false, must: isMust(it), pri: '', ...(again ? { from: '', carried: 0 } : {}), fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
+  change(it.id, { day, time: day ? it.time : '', later: false, must: isMust(it), pri: '', ...(again ? { from: '', carried: 0 } : {}), fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`);
 }
 function toPlan(it, to = 'someday') {
   if (series(it)) { setEdit(); return skip(it); }
-  change(it.id, down(it, to === 'buried' ? 'down' : ''), `${STEP[to]}: ${label(it)}`, 'step_' + to);
+  change(it.id, down(it, to === 'buried' ? 'down' : ''), `${STEP[to]}: ${label(it)}`);
 }
 
 // --- adding ---
-let typing = 0;
-// `at` is the place it was typed in, when that is not the box at the top: { day }, { any }, { follow } or { area, project }.
+// `at` is the place it was typed in, when that is not the box at the top: { day }, { any }, { follow } or { area }.
 function addText(raw, at) {
   const list = C.parseNote(raw, today, model, clock(), at?.day); if (!list.length) return;
-  if (at?.area) for (const o of list) { o.area = at.area; if (at.area !== 'Work') o.tag = ''; if (at.project) o.project = at.project; if (!o.day && !o.repeat && o.state === 'open') o.later = true; }
+  if (at?.area) for (const o of list) { o.area = at.area; if (at.area !== 'Work') o.tag = ''; if (!o.day && !o.repeat && o.state === 'open') o.later = true; }
   for (const o of list) if (o.must) o.later = false; // “!” puts it in this week, also when typed in Plan
   if (at?.follow) for (const o of list) if (o.state === 'open') C.followUp(o, today);
   const known = new Map(all().filter(i => i.state === 'open' || i.state === 'waiting').map(i => [C.same((i.tag || '') + ' ' + i.name), i]));
@@ -206,9 +203,6 @@ function addText(raw, at) {
   }
   // In a section, new tasks come first, in the order they were typed.
   if (at && !at.follow) made.forEach((it, i) => { const l = (it.later ? all().filter(x => x.area === it.area && x.later) : it.day ? onDay(it.day) : anyDay().filter(x => !!x.must === !!it.must)).filter(x => !made.includes(x) && !x.time); if (l.length) store.set(it.id, { order: Math.min(...l.map(x => x.order ?? x.created)) - 1000 * (made.length - i) }); });
-  store.count(at ? 'add_here' : list.length > 1 ? 'dump' : 'add', typing ? performance.now() - typing : null);
-  if (opened && Date.now() - openedAt < 120000) store.count('open_to_saved', performance.now() - opened);
-  opened = 0; typing = 0;
   const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Follow-ups' : made[0].later ? 'Someday' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
   const ids = [...made, ...already].map(i => i.id).concat(moved.map(([id]) => id)), hid = ids.map(id => store.items.get(id)).find(x => x.later && shown(x));
   const away = ui.screen !== 'week' && ids.some(id => !store.items.get(id).later);
@@ -223,11 +217,10 @@ function guess() {
   matches(v);
   const show = t => { $('guess').textContent = t; document.body.style.setProperty('--add', $('add').offsetHeight + 'px'); }; // the page starts below the box, however tall it gets
   if (!v.trim()) return show('');
-  if (!typing) typing = performance.now();
   const list = C.parseNote(v, today, model, clock()), o = list[0];
   if (!o || list.some(x => x.text !== o.text)) return show(`${list.length} tasks`);
   const typed = v.trim().replace(C.codeStart(), ''), many = list.length > 1; // one line on several weekdays
-  show([o.name !== typed && `“${o.name}”`, emo(o) + ' ' + o.area, o.project && 'project ' + o.project, o.must && 'must',
+  show([o.name !== typed && `“${o.name}”`, emo(o) + ' ' + o.area, o.must && 'must',
     many ? `every ${list.map(x => dayName(x.day)).join(', ')} ${o.time}`.trim() : o.state === 'waiting' ? 'follow-up, check ' + niceDate(o.check) : o.later && !o.must ? 'someday' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
     !many && (o.every > 1 ? repeats(o) : o.repeat), !o.meeting && size(o)].filter(Boolean).join(' · '));
 }
@@ -253,7 +246,7 @@ function quickOpen(key, name, at) {
   const add = v => { box.value = ''; addText(v, at); };
   q.row = el('div', { className: 'row quick' }, el('span', { className: 'tick', ariaHidden: 'true' }), box, el('button', { type: 'button', className: 'quick-go', ariaLabel: 'Add', onpointerdown: e => e.preventDefault(), onclick: () => { if (box.value.trim()) add(box.value); else quickClose(); } }, icon('up')));
   box.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); if (box.value.trim()) add(box.value); else quickClose(); } else if (e.key === 'Escape') { e.stopPropagation(); box.value = ''; quickClose(); } };
-  box.oninput = () => { if (!typing) typing = performance.now(); $('toast').classList.remove('on'); };
+  box.oninput = () => { $('toast').classList.remove('on'); };
   box.onpaste = e => { const t = e.clipboardData.getData('text'); if (/\n\s*\S/.test(t)) { e.preventDefault(); add(box.value + t); } };
   box.onblur = () => setTimeout(() => { if (ui.quick === q && document.activeElement !== box) quickClose(); }, 200); // after the tap that left it, so nothing moves under the finger
   if (at.area) ui.open['area:' + at.area] = true;
@@ -268,8 +261,10 @@ function unlight() { clearTimeout(litT); litT = setTimeout(() => { ui.lit = null
 function reveal(ids, screen) {
   const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); setEdit(); ui.screen = screen;
   if (screen === 'week' && l.some(x => x.day >= from && x.day < C.addDays(from, 7))) ui.open.next = true;
+  if (screen === 'week' && l.some(inDump)) ui.open.dump = true;
+  if (screen === 'week' && l.some(x => anyDay().indexOf(x) >= anyMax())) ui.open.any = true;
   if (screen === 'week' && l.some(isFollow)) ui.open.follow = ui.open.follows = true;
-  if (screen === 'all') for (const x of l) ui.open['p:' + x.area + ':' + x.project] = ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = ui.open['c:' + x.area] = true;
+  if (screen === 'all') for (const x of l) ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = ui.open['c:' + x.area] = true;
   render(); unlight();
   const n = document.querySelector('.row.lit'); if (!n) return;
   const b = n.getBoundingClientRect(), open = document.body.classList.contains('adding'), top = (open ? $('add') : document.querySelector('header')).getBoundingClientRect().bottom, end = (visualViewport?.height || innerHeight) - 70;
@@ -286,9 +281,9 @@ function matches(v) {
   for (const { x } of hits) {
     const where = x.state === 'done' ? 'again' : x.state === 'waiting' ? 'follow-up' : STEP[stepOf(x)].toLowerCase();
     box.append(el('button', { type: 'button', className: 'chip', onpointerdown: e => e.preventDefault(), onclick: () => {
-      input.value = ''; guess(); store.count('match_used');
-      if (x.state === 'done') { const n = store.add({ text: x.text, name: x.name, area: x.area, tag: x.tag || '', project: x.project || '', size: x.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: wk, fresh: true, src: 'typed' }); toast(`Added ${label(n)}`, () => store.set(n.id, { state: 'dropped' })); render(); }
-      else if (x.later && x.state === 'open') change(x.id, { later: false, must: false, pri: '', from: '', carried: 0, week: wk, fresh: true }, `${label(x)} is waiting to be sorted`); else edit(x.id);
+      input.value = ''; guess();
+      if (x.state === 'done') { const n = store.add({ text: x.text, name: x.name, area: x.area, tag: x.tag || '', size: x.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: wk, fresh: true, src: 'typed' }); toast(`Added ${label(n)}`, () => store.set(n.id, { state: 'dropped' })); render(); }
+      else if (x.later && x.state === 'open') change(x.id, { later: false, must: false, pri: '', from: '', carried: 0, week: wk, fresh: true }, `${label(x)} is waiting to be sorted`); else { adding(false); reveal([x.id], isAhead(x) && x.day > C.addDays(C.monday(today), 13) ? 'all' : 'week'); open(x.id); }
     } }, label(x), el('span', {}, where)));
   }
 }
@@ -305,7 +300,7 @@ const among = (it, l) => (it.day ? l.filter(x => !!x.must === !!it.must) : !grou
 function bump(it, dir) { // with the keyboard: Alt and an arrow
   const all = (it.day ? onDay(lateFor(it)) : anyDay()).filter(x => !x.time), l = among(it, all), to = l[l.findIndex(x => x.id === it.id) + dir], rest = all.filter(x => x.id !== it.id); if (!to || !l.includes(it)) return;
   const i = rest.indexOf(to) + (dir > 0 ? 1 : 0);
-  change(it.id, { order: between(rest, i), ...(it.day ? {} : { must: mustAt(it, rest, i) }) }, null, dir < 0 ? 'bump_up' : 'bump_down');
+  change(it.id, { order: between(rest, i), ...(it.day ? {} : { must: mustAt(it, rest, i) }) }, null);
   document.querySelector(`.row[data-id="${it.id}"] .name`)?.focus({ preventScroll: true });
 }
 
@@ -359,12 +354,12 @@ function aboveKeyboard(n) { const b = n.getBoundingClientRect(), top = document.
 function close() { saveName(); setEdit(); render(); }
 function saveName() {
   const i = $('name'), it = i && store.items.get(i.dataset.id), v = i?.value.trim(); if (!it) return; saveTime(); saveHow(); if (!v) i.value = it.name; if (!v || v === it.name) return;
-  const b = store.set(it.id, { name: v, hint: '' }); if (b) { store.count('fixed_name'); toast('Renamed', () => store.set(it.id, b)); }
+  const b = store.set(it.id, { name: v }); if (b) { toast('Renamed', () => store.set(it.id, b)); }
 }
 function saveTime() {
   const i = $('when'), it = i && store.items.get(i.dataset.id), v = i?.value; if (!it || v === (it.time || '')) return;
   const day = v && !it.day ? dayFor(v) : it.day, b = store.set(it.id, { time: v, ...(day !== it.day ? { day, later: false, must: isMust(it), pri: '', fresh: false, week: C.monday(day) } : {}) });
-  if (b) { store.count('fixed_time'); toast(v ? `${dayText(day)} ${v}: ${label(it)}` : `No time: ${label(it)}`, () => store.set(it.id, b)); }
+  if (b) { toast(v ? `${dayText(day)} ${v}: ${label(it)}` : `No time: ${label(it)}`, () => store.set(it.id, b)); }
 }
 // --- follow-ups: what one means and how to check it, in your own words, for Claude ---
 const asFollow = check => ({ state: 'waiting', check, day: '', time: '', week: '', later: false, fresh: false, from: '', carried: 0 });
@@ -373,7 +368,7 @@ const questions = id => [...store.sugg.values()].filter(s => s.ask && s.item ===
 const asks = it => (it.how || it.nocheck ? null : questions(it.id)[0]);
 // An explanation, or “leave it alone”, also settles what Claude asked about that task.
 function tell(id, patch, text) {
-  const b = store.set(id, patch), open = questions(id); if (!b) return; open.forEach(s => store.setSugg(s.id, 'accepted')); store.count(patch.nocheck ? 'follow_ignored' : 'follow_explained'); if (ui.how) delete ui.how[id];
+  const b = store.set(id, patch), open = questions(id); if (!b) return; open.forEach(s => store.setSugg(s.id, 'accepted')); if (ui.how) delete ui.how[id];
   toast(text, () => { store.set(id, b); open.forEach(s => store.setSugg(s.id, 'new')); });
 }
 function saveHow() {
@@ -385,7 +380,7 @@ const HOW = 'What is it, and how can it be checked? e.g. “Refund for my headph
 // What is typed is kept while the page is drawn again. Drawing waits until the box is left, so that the keyboard stays.
 const howBox = (it, props) => { ui.how = ui.how || {}; return el('textarea', { className: 'how', rows: 3, placeholder: HOW, ariaLabel: 'How to check ' + it.name, value: ui.how[it.id] ?? (it.how || ''), 'data-id': it.id, oninput: e => { ui.how[it.id] = e.target.value; }, ...props }); };
 const redraw = () => setTimeout(render, 250); // later, so that the tap that left it still lands
-const toFollow = it => { store.count('to_follow'); change(it.id, asFollow(C.addDays(today, 7)), `Moved to Follow-ups: ${label(it)}`); };
+const toFollow = it => change(it.id, asFollow(C.addDays(today, 7)), `Moved to Follow-ups: ${label(it)}`);
 function followRow(it) {
   const ask = asks(it); return row(it, { cls: due(it) ? 'due' : '', sub: ask ? 'Claude asks: ' + ask.ask : it.news || (it.nocheck ? 'Claude leaves it alone' : '') });
 }
@@ -402,32 +397,30 @@ function howPart(it, now) {
     !it.nocheck && store.loaded && !store.can.ask && el('p', { className: 'small about' }, 'Claude can’t see this yet. ', el('button', { className: 'link', type: 'button', onclick: () => { now(); updateScript('Then Claude can read your explanations and ask about follow-ups.', store.can.calendar); } }, 'Update the script'))];
 }
 
-const tune = (it, n, now) => { const i = C.SIZES.indexOf(it.size), to = C.SIZES[(i < 0 ? 2 : i) + n]; return el('button', { type: 'button', ariaLabel: n < 0 ? 'Shorter' : 'Longer', disabled: !to, onclick: () => change(now().id, { size: to }, null, 'fixed_size') }, n < 0 ? '−' : '+'); };
 const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), el('button', { type: 'button', className: 'shut', title: 'Close', ariaLabel: 'Close', onclick: close }, icon('fold')));
 const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); setArea(now(), a); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)));
-const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null, 'fixed_area') ?? render();
+const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null) ?? render();
 // The four steps as buttons, the highest first. A repeat stays in the week, so it has only two.
 const ladder = (it, on, pick) => el('div', { className: 'ladder', role: 'group', ariaLabel: 'How important' }, STEPS.filter((s, i) => i > 1 || !series(it)).reverse().map(s => el('button', { type: 'button', className: 'act', 'data-step': s, ariaPressed: String(s === on), onclick: () => pick(s) }, s === 'must' ? '🔥 Must' : STEP[s])));
 // Everything in here only sets something. The task stays open until Done, or a tap outside it.
 function editor(it) {
   const now = () => { saveName(); if (document.activeElement?.closest('.edit') && (document.activeElement.id !== 'name' || touch.matches)) document.activeElement.blur(); return store.items.get(it.id); };
   const waiting = it.state === 'waiting', sorting = !!ui.was && inDump(ui.was), next = sorting && nextOf(it), day = waiting ? it.check : it.day;
-  const setDay = d => { const x = now(); if (waiting) change(x.id, { check: d }, `Check back ${dayText(d)}: ${label(x)}`, 'to_day'); else plan(x, d); };
+  // A tap on the chosen day takes it off again. A repeat keeps its day, and a follow-up always has one to check back on.
+  const clears = d => day === d && !waiting && !series(it);
+  const setDay = d => { const x = now(); if (clears(d)) plan(x, ''); else if (waiting) change(x.id, { check: d }, `Check back ${dayText(d)}: ${label(x)}`); else plan(x, d); };
   const r = el('div', { className: 'row edit' + (isMust(it) ? ' must' : ''), style: tint(it.area) }, nameLine(it, tick(it, () => r)),
     waiting && el('p', { className: 'small about' }, 'Follow-up. Check back on:'),
-    el('div', { className: 'pick-days', role: 'group', ariaLabel: waiting ? 'Check back' : 'Day' }, daysFrom(today, 7).map(d => el('button', { className: 'day-pick', ariaPressed: String(day === d), onclick: () => setDay(d) }, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
-    el('div', { className: 'picks' },
-      waiting ? [act('Do it this week', () => { const x = now(); change(x.id, { state: 'open', check: '', later: false, week: C.monday(today) }, `This week: ${label(x)}`); }),
-        !isWork(it) && el('button', { className: 'act', ariaPressed: String(!it.nocheck), onclick: () => { const x = now(); if (x.nocheck) change(x.id, { nocheck: false }); else leaveAlone(x); } }, 'Claude checks it')] : [
-        el('button', { className: 'act', ariaPressed: String(!it.fresh && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
-        series(it) && act('Skip once', () => toPlan(now())),
-        !series(it) && !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up')]),
+    el('div', { className: 'pick-days', role: 'group', ariaLabel: waiting ? 'Check back' : 'Day' }, daysFrom(today, 7).map(d => el('button', { className: 'day-pick', ariaPressed: String(day === d), title: clears(d) ? 'Tap again for any day' : '', onclick: () => setDay(d) }, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
+    waiting && el('div', { className: 'picks' }, act('Do it this week', () => { const x = now(); change(x.id, { state: 'open', check: '', later: false, week: C.monday(today) }, `This week: ${label(x)}`); }),
+      !isWork(it) && el('button', { className: 'act', ariaPressed: String(!it.nocheck), onclick: () => { const x = now(); if (x.nocheck) change(x.id, { nocheck: false }); else leaveAlone(x); } }, 'Claude checks it')),
     !waiting && ladder(it, isMust(it) || !(it.fresh || isAhead(it)) ? stepOf(it) : '', s => setStep(now(), s)),
     ...(waiting ? [howPart(it, now)].flat() : []),
     el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
-      el('span', { className: 'tune' }, tune(it, -1, now), el('b', {}, C.SIZE_LABEL[it.size] || C.SIZE_LABEL[30]), tune(it, 1, now)), !sorting && areaPick(it, now)),
+      !waiting && (series(it) ? act('Skip once', () => toPlan(now())) : !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up')),
+      !sorting && areaPick(it, now)),
     sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a))),
-    el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), it.project, repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
+    el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
       act(next ? 'Next' : 'Done', () => { const x = now(); if (next) { nextUp(x); render(); } else close(); }, 'main')));
   r.dataset.id = it.id; return r;
 }
@@ -456,7 +449,7 @@ function byArea(l, make) {
 function week() {
   const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(laid()), now = el('div', { className: 'now' });
   now.append(...start(), el('section', { className: 'dump' }, el('h2', {}, waiting.length ? 'To sort' : 'Nothing to sort', waiting.length > 0 && el('span', { className: 'n' }, String(waiting.length)),
-    waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Someday in Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, down(x))]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Someday')),
+    waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Someday in Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, down(x))]); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Someday')),
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
   const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Tasks for this week without a day stand here. Move them up from Plan with ↑.'))); s.dataset.drop = 'any';
@@ -472,35 +465,28 @@ function week() {
   // The days before today take one line, until they are asked for.
   const before = daysFrom(wk, 7).filter(d => d < today), finished = before.reduce((n, d) => n + doneOn(d).length, 0), openPast = !!ui.open.past;
   const past = finished > 0 && el('button', { className: 'fold past-days', ariaExpanded: String(openPast), onclick: () => { ui.open.past = !openPast; render(); } }, before.length > 1 ? `${dayName(before[0])} – ${dayName(before.at(-1))}` : dayName(before[0]), el('span', {}, `${finished} done`));
-  return [now, el('div', { className: 'week' }, !wide && s, !wide && follow, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day),
-    hiddenMeetings().length > 0 && el('button', { className: 'fold next', onclick: showHidden }, `Hidden meetings (${hiddenMeetings().length})`))];
-}
-// Three old tasks a week, the same three on every device.
-function lookBack() {
-  const wk = C.monday(today), h = s => { let x = 7; for (const c of s + wk) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
-  const used = all().filter(x => x.looked === wk).length;
-  return used >= 3 ? [] : all().filter(x => live(x) && x.later && x.pri !== 'down' && x.looked !== wk && x.created < Date.now() - 6e8).sort((a, b) => h(a.id) - h(b.id)).slice(0, 3 - used);
+  return [now, el('div', { className: 'week' }, !wide && s, !wide && follow, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
 }
 const kindText = s => { const it = store.items.get(s.item), p = []; if (s.ask) return `“${it?.name}”: ${s.ask}`; if (s.news) return `News on “${it?.name}”: ${s.news}`; if (s.dup) return `Same task twice: drop “${it?.name}”, keep “${store.items.get(s.dup)?.name}”`; if (s.set?.name) p.push(`“${it ? it.name : ''}” → ${s.set.name}`); else if (it) p.push(label(it)); if (s.set?.size) p.push(C.SIZE_LABEL[s.set.size]); if (s.set?.day) p.push(`${dayName(s.set.day)} ${niceDate(s.set.day)}${s.set.time ? ' at ' + s.set.time : ''}`); if (s.set?.must) p.push('must'); if (s.set?.area) p.push(s.set.area); if (s.add) p.push((it ? 'start with: ' : '') + s.add.join(', ')); return p.join(' · '); };
 function accept(list) {
   const backs = [];
   for (const s of list) {
     const it = store.items.get(s.item), wk = C.monday(today);
-    if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'project', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; if (it.later && (allow.must || allow.day)) Object.assign(allow, { must: !!allow.must, later: false, pri: '', from: '', carried: 0, week: wk }); if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
+    if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; if (it.later && (allow.must || allow.day)) Object.assign(allow, { must: !!allow.must, later: false, pri: '', from: '', carried: 0, week: wk }); if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.news) { const b = store.set(it.id, { state: 'open', check: '', later: false, week: wk }); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.dup) { const b = store.set(it.id, { state: 'dropped', dupOf: s.dup }); if (b) backs.push(() => store.set(it.id, b)); }
     if (s.add) {
-      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !(i > 0 && it) && (!!o.must || (!!it && isMust(it))), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
+      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, must: !(i > 0 && it) && (!!o.must || (!!it && isMust(it))), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
       backs.push(() => made.forEach(m => store.set(m.id, { state: 'dropped' })));
       if (it) { const b = store.set(it.id, { state: 'done', split: true, doneAt: today }); if (b) backs.push(() => store.set(it.id, b)); }
     }
-    store.setSugg(s.id, 'accepted'); store.count('suggestion_accepted'); backs.push(() => store.setSugg(s.id, 'new'));
+    store.setSugg(s.id, 'accepted'); backs.push(() => store.setSugg(s.id, 'new'));
   }
   toast(list.length > 1 ? `Accepted ${list.length}` : 'Accepted', () => backs.reverse().forEach(f => f())); render();
 }
 // News on a follow-up: it is over, there is something to do, or it goes on.
 function settleNews(s, patch, text) {
-  const b = store.set(s.item, patch); store.setSugg(s.id, 'accepted'); store.count('news_' + (patch.state || 'kept'));
+  const b = store.set(s.item, patch); store.setSugg(s.id, 'accepted');
   toast(text, () => { if (b) store.set(s.item, b); store.setSugg(s.id, 'new'); }); render();
 }
 // A question about a follow-up, answered right here.
@@ -514,7 +500,7 @@ function suggestions() {
   if (s.length) {
     const open = ui.open.sugg, q = s.filter(x => x.ask).length, m = s.length - q, easy = s.filter(x => !x.ask && !x.news), count = (n, w) => n > 0 && `${n} ${w}${n > 1 ? 's' : ''}`;
     const c = el('div', { className: 'card sugg' + (open ? ' open' : '') }, el('h2', {}, [count(m, 'suggestion'), count(q, 'question')].filter(Boolean).join(', ') + ' from Claude'));
-    if (open) c.append(...s.map(x => x.ask ? questionLine(x) : el('div', { className: 'line' }, el('span', {}, kindText(x), noteOf(x)), el('div', { className: 'pair' }, x.news ? [act('Done', () => settleNews(x, { state: 'done', doneAt: today }, 'Done')), act('This week', () => accept([x])), act('Keep', () => settleNews(x, { news: x.news }, 'Still in Follow-ups'))] : [act('Accept', () => accept([x])), act('No', () => { store.setSugg(x.id, 'dismissed'); store.count('suggestion_dismissed'); render(); })]))));
+    if (open) c.append(...s.map(x => x.ask ? questionLine(x) : el('div', { className: 'line' }, el('span', {}, kindText(x), noteOf(x)), el('div', { className: 'pair' }, x.news ? [act('Done', () => settleNews(x, { state: 'done', doneAt: today }, 'Done')), act('This week', () => accept([x])), act('Keep', () => settleNews(x, { news: x.news }, 'Still in Follow-ups'))] : [act('Accept', () => accept([x])), act('No', () => { store.setSugg(x.id, 'dismissed'); render(); })]))));
     c.append(el('div', { className: 'acts' }, open && easy.length > 0 && act('Accept all', () => accept(easy), 'main'), act(open ? 'Close' : 'Look', () => { ui.open.sugg = !open; render(); }))); out.push(c);
   }
   if (store.can.claude && !ui.asking) out.push(el('button', { className: 'fold ask', onclick: askClaude }, 'Ask Claude to look now'));
@@ -527,29 +513,28 @@ function noteOf(s) {
   return el('small', {}, text, url && el('a', { href: url, target: '_blank', rel: 'noopener' }, url.startsWith('https://mail') ? 'Open the email' : 'Open the event'));
 }
 async function askClaude() {
-  const had = new Set(store.sugg.keys()); ui.asking = true; store.count('ask_claude'); render();
+  const had = new Set(store.sugg.keys()); ui.asking = true; render();
   const stop = (text, back) => { ui.asking = false; toast(text, back); render(); };
   try { await store.remote.ask(); } catch (e) { return stop(e?.message && !/fetch|load/i.test(e.message) ? `That didn’t work: ${e.message}` : 'No connection. Try again later.'); }
   for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 10000)); if (!document.hidden) store.push(0); if ([...store.sugg.values()].some(s => !had.has(s.id) && s.state === 'new')) { ui.open.sugg = true; return stop('Claude left suggestions'); } }
   stop('Nothing new from Claude so far');
 }
 // Tasks whose event was deleted in the calendar. Nothing is dropped without asking.
-const lost = () => all().filter(x => live(x) && x.nocal && x.gone).slice(0, 3).map(it => el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, 'You deleted this one in your calendar.'), el('div', { className: 'acts' }, act('Delete the task', () => change(it.id, { state: 'dropped', gone: '' }, `Deleted ${label(it)}`, 'dropped')), act('Keep it', () => change(it.id, { gone: '' }, 'Kept, without a reminder')))));
+const lost = () => all().filter(x => live(x) && x.nocal && x.gone).slice(0, 3).map(it => el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, 'You deleted this one in your calendar.'), el('div', { className: 'acts' }, act('Delete the task', () => change(it.id, { state: 'dropped', gone: '' }, `Deleted ${label(it)}`)), act('Keep it', () => change(it.id, { gone: '' }, 'Kept, without a reminder')))));
 // One repeat at a time that keeps being missed.
 function stuck() {
   const out = [], it = all().filter(inWeek).find(x => x.repeat && (x.missed || 0) >= C.patience(x));
   if (it) out.push(el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, `Missed ${it.missed} times in a row. If you leave it, it pauses by itself.`), el('div', { className: 'acts' },
     act('Keep it', () => change(it.id, { missed: 0 }, 'Kept')), act('Less often', () => change(it.id, { repeat: { daily: 'weekly', weekly: 'monthly' }[it.repeat] || 'yearly', missed: 0 }, 'Now less often')),
-    act('Someday', () => change(it.id, { later: true, must: false, pri: '', week: '', carried: 0, missed: 0 }, `Someday: ${label(it)}`, 'step_someday')), act('Delete', () => drop(it)))));
+    act('Someday', () => change(it.id, { later: true, must: false, pri: '', week: '', carried: 0, missed: 0 }, `Someday: ${label(it)}`)), act('Delete', () => drop(it)))));
   return out;
 }
 
 // --- first run ---
 const connected = () => !!(store.read('url') && store.read('key'));
 function start() {
-  if (window.claude) return [];
   if (!connected()) return [el('div', { className: 'card' }, el('h2', {}, 'Connect your sheet'), el('p', { className: 'small', style: 'margin:0' }, 'Your tasks are kept in one Google Sheet of yours. Until then, everything stays on this device only.'), el('div', { className: 'acts' }, act('I have a code', connectSheet, 'main'), act('Set up a new sheet', setUp)))];
-  if (!store.items.size) return [el('div', { className: 'card' }, el('h2', {}, store.loaded ? 'Your sheet is connected and empty' : store.status === 'waiting' ? 'The sheet didn’t answer' : 'Getting your tasks…'), store.status === 'waiting' && el('p', { className: 'small', style: 'margin:0' }, store.error || 'Trying again.'), el('div', { className: 'acts' }, store.loaded ? act('Bring in tasks', bringIn, 'main') : act('Connect again', connectSheet)))];
+  if (!store.items.size) return [el('div', { className: 'card' }, el('h2', {}, store.loaded ? 'Your sheet is connected and empty' : store.status === 'waiting' ? 'The sheet didn’t answer' : 'Getting your tasks…'), store.status === 'waiting' && el('p', { className: 'small', style: 'margin:0' }, store.error || 'Trying again.'), el('div', { className: 'acts' }, !store.loaded && act('Connect again', connectSheet)))];
   if (store.can.calendar && !store.config.some(r => /^calendar /.test(r[0]))) return [el('div', { className: 'card' }, el('h2', {}, 'Show your meetings here'), el('p', { className: 'small', style: 'margin:0' }, 'Pick which calendars belong in your week.'), el('div', { className: 'acts' }, act('Choose calendars', calendarSettings, 'main')))];
   return [];
 }
@@ -564,19 +549,11 @@ function setUp() {
     step('Copy the web app address into the ', b('Connect'), ' tab of your sheet. Your code appears below it.')),
     el('div', { className: 'acts' }, act('Close', () => dlg.close()), act('I have the code', connectSheet, 'main')));
 }
-function bringIn() {
-  const t = el('textarea', { rows: 4, id: 'b-text', placeholder: 'Paste what you copied' }), msg = el('p', { className: 'small', role: 'status' });
-  show(el('h2', {}, 'Bring in tasks'), el('p', { className: 'small' }, 'In the trial app, open ••• and choose “Copy for the new app”. Then paste here.'), t, msg, el('div', { className: 'acts' }, act('Bring in', () => {
-    let d; try { d = JSON.parse(t.value); } catch { msg.textContent = 'That isn’t a copy from the trial app.'; return; }
-    const list = (d?.week === 1 && Array.isArray(d.items) ? d.items : []).filter(x => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.state === 'string'); if (!list.length) { msg.textContent = 'No tasks found in it.'; return; }
-    store.setConfig(d.config); store.take(list); store.takeSugg(Array.isArray(d.sugg) ? d.sugg : []); list.forEach(x => store.dirty.add(x.id)); store.save(); store.push(0); newDay(); dlg.close(); toast(`${list.length} tasks brought in`); render();
-  }, 'main')));
-}
 
 // --- planning: every category, to choose what to do this week ---
 function planning() {
   const f = el('input', { id: 'find', type: 'search', placeholder: 'Search, including finished tasks', value: ui.find, ariaLabel: 'Search', oninput: e => { ui.find = e.target.value; body(); } }), box = el('div'), wk = C.monday(today);
-  const choose = (x, grouped) => row(x, { sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : size(x) });
+  const choose = x => row(x, { sub: x.paused && x.later ? 'paused' : '', meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : size(x) });
   function body() {
     const q = ui.find.toLowerCase().trim(), top = picked(laid());
     if (q) {
@@ -588,17 +565,12 @@ function planning() {
     for (const a of areas()) {
       const l = laid().filter(x => x.area === a && shown(x) && x.state === 'open' && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
       const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, up = l.filter(x => top.has(x.id)).sort((p, q) => !!q.must - !!p.must || (p.day || '9').localeCompare(q.day || '9') || byOrder(p, q)), n = up.length, must = up.filter(isMust), rest = l.filter(x => !top.has(x.id)), on = s => rest.filter(x => x.later && stepOf(x) === s), low = on('buried'), mid = on('someday'), ahead = rest.filter(x => !x.later).sort((p, q) => p.day.localeCompare(q.day));
-      // Two or more tasks of one project, such as an album, stand together under its name.
-      const groups = new Map(); for (const x of mid) if (x.project) groups.set(x.project, [...(groups.get(x.project) || []), x]); for (const [p, xs] of groups) if (xs.length < 2) groups.delete(p);
       g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length))), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
         isOpen && up.length > 0 && el('div', { className: 'first' }, must.length > 0 && [el('h3', {}, '🔥 Must'), must.map(x => choose(x))].flat(), up.length > must.length && [el('h3', {}, 'This week'), up.filter(x => !isMust(x)).map(x => choose(x))].flat()),
-        isOpen && ahead.length > 0 && el('div', { className: 'project' }, el('h3', {}, 'On a later day'), foldList('c:' + a, ahead, 3, x => choose(x))), isOpen && mid.length > 0 && el('h3', { className: 'by' }, 'Someday'), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
-        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, true)))),
+        isOpen && ahead.length > 0 && el('div', { className: 'project' }, el('h3', {}, 'On a later day'), foldList('c:' + a, ahead, 3, x => choose(x))), isOpen && mid.length > 0 && el('h3', { className: 'by' }, 'Someday'), isOpen && foldList('a:' + a, mid, 8, x => choose(x)),
         isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
     }
-    const olds = lookBack();
-    box.replaceChildren(...stuck(), g, olds.length ? el('div', { className: 'card' }, el('h2', {}, 'Still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)), el('div', { className: 'pair' },
-      act('This week', () => plan(x, '', { looked: wk })), act('Keep', () => change(x.id, { looked: wk }, null, 'old_kept')), act('Delete', () => change(x.id, { state: 'dropped', looked: wk }, 'Deleted', 'old_dropped')))))) : '');
+    box.replaceChildren(...stuck(), g);
   }
   ui.body = body; body(); return [f, box];
 }
@@ -625,76 +597,41 @@ const show = (...kids) => { dlg.replaceChildren(...kids.flat().filter(Boolean));
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 dlg.addEventListener('cancel', () => { dlg.commit = null; }); // Escape leaves without saving; a tap outside saves, with an undo
 dlg.addEventListener('close', () => { if (dlg.commit) { const f = dlg.commit; dlg.commit = null; f(); } });
-function edit(id, split) {
+// What the opened task has no room for: a day further away, repeats and the size. Nothing is saved before Save.
+function edit(id) {
   const it = store.items.get(id); if (!it) return; dlg.commit = null;
-  const name = el('input', { value: it.name, id: 'e-name' }), day = el('input', { type: 'date', value: it.day || (it.state === 'waiting' ? it.check || '' : ''), id: 'e-day' }), time = el('input', { type: 'time', value: it.time || '', id: 'e-time' });
-  const area = el('select', { id: 'e-area' }, areas().map(a => el('option', { value: a, selected: a === it.area }, a)), el('option', { value: '+' }, 'New category…')), fresh = el('input', { placeholder: 'Name of the new category', hidden: true, id: 'e-new' });
-  area.onchange = () => { fresh.hidden = area.value !== '+'; if (!fresh.hidden) fresh.focus(); };
-  const proj = el('input', { value: it.project || '', placeholder: 'none', id: 'e-proj' }), was = it.repeat ? it.repeat + (it.every > 1 ? ':' + it.every : '') : '', kinds = [['', 'never'], ['daily', 'every day'], ['weekly', 'every week'], ['weekly:2', 'every 2 weeks'], ['monthly', 'every month'], ['yearly', 'every year']];
+  const waiting = it.state === 'waiting', had = (waiting ? it.check : it.day) || '', day = el('input', { type: 'date', value: had, id: 'e-day' });
+  const was = it.repeat ? it.repeat + (it.every > 1 ? ':' + it.every : '') : '', kinds = [['', 'never'], ['daily', 'every day'], ['weekly', 'every week'], ['weekly:2', 'every 2 weeks'], ['monthly', 'every month'], ['yearly', 'every year']];
   if (!kinds.some(([v]) => v === was)) kinds.push([was, repeats(it)]);
   const rep = el('select', { id: 'e-rep' }, kinds.map(([v, t]) => el('option', { value: v, selected: v === was }, t)));
   let sz = it.size || 30; const szl = el('span', { id: 'e-size' }, C.SIZE_LABEL[sz]), step = n => { sz = C.SIZES[Math.max(0, Math.min(C.SIZES.length - 1, C.SIZES.indexOf(sz) + n))]; szl.textContent = C.SIZE_LABEL[sz]; };
-  const wk = C.monday(today), one = series(it); let waiting = it.state === 'waiting', step4 = stepOf(it), moved = false;
-  // The four steps and Follow-up only show what is chosen: nothing is saved before Save.
-  const flip = (text, on, fn) => el('button', { type: 'button', className: 'act', ariaPressed: String(on), onclick: fn }, text), dayLabel = el('label', { htmlFor: 'e-day' }), timeBox = el('div', {}, el('label', { htmlFor: 'e-time' }, 'Time'), time);
-  const isLow = () => STEPS.indexOf(step4) < 2, steps = el('div');
-  const bWait = flip('Follow-up', waiting, () => { waiting = !waiting; if (waiting && isLow()) step4 = 'week'; day.value = waiting ? C.addDays(today, 7) : ''; draw(); });
-  const draw = () => { steps.replaceChildren(ladder(it, waiting || (!moved && isAhead(it) && step4 === 'week') ? '' : step4, s => { if (waiting) day.value = ''; waiting = false; step4 = s; moved = true; if (isLow() || (s === 'week' && isAhead(it) && day.value === it.day)) day.value = time.value = ''; draw(); })); bWait.ariaPressed = String(waiting); dayLabel.textContent = waiting ? 'Check back' : 'Day'; timeBox.hidden = waiting; };
-  day.oninput = time.oninput = () => { if ((day.value || time.value) && !waiting && isLow()) { step4 = 'week'; draw(); } }; draw();
   const commit = dlg.commit = () => {
-    const [repeat, every] = rep.value.split(':'), p = { name: name.value.trim() || it.name, size: sz, project: proj.value.trim().toLowerCase(), repeat, must: step4 === 'must' };
+    const [repeat, every] = rep.value.split(':'), p = { size: sz, repeat }, d = day.value;
     if (+(every || 1) !== (it.every || 1)) p.every = +(every || 1);
-    const a = area.value === '+' ? fresh.value.trim() || it.area : area.value; if (a !== it.area) { p.area = a; if (a !== 'Work') p.tag = ''; }
-    const at = waiting ? '' : time.value, on = waiting ? '' : day.value || (at ? dayFor(at) : '');
-    if (waiting) { p.state = 'waiting'; p.check = day.value || C.addDays(today, 7); if (it.state !== 'waiting') Object.assign(p, asFollow(p.check)); }
-    else {
-      p.day = on; p.time = at; if (it.state === 'waiting') Object.assign(p, { state: 'open', check: '', week: wk });
-      if (isLow()) { if (waiting !== (it.state === 'waiting') || step4 !== stepOf(it)) Object.assign(p, down(it, step4 === 'buried' ? 'down' : '')); } else { if (it.later || moved || on) p.fresh = false; if (it.later) Object.assign(p, { later: false, pri: '', week: C.monday(on || today) }); if (it.later || (on !== it.day && on > today)) Object.assign(p, { from: '', carried: 0 }); }
-    }
-    if (p.size !== it.size) store.count('fixed_size'); if (p.area) store.count('fixed_area'); if (p.name !== it.name) store.count('fixed_name');
-    if (p.name !== it.name) p.hint = '';
     // A new day for a repeat moves this one time, as it does everywhere else.
-    if (series(it) && p.repeat === it.repeat && !('every' in p) && p.day && p.day !== it.day) {
-      const { day: d, time: t, fresh, later, week, ...rest } = p, b = store.set(id, rest); plan(store.items.get(id), d, { time: t }); const back = undo; if (b) undo = () => { back?.(); store.set(id, b); }; return;
+    if (series(it) && repeat === it.repeat && !('every' in p) && d && d !== had) {
+      const b = store.set(id, p); plan(store.items.get(id), d); const back = undo; if (b) undo = () => { back?.(); store.set(id, b); }; return;
     }
-    const before = store.set(id, p); if (before) { toast(at && !day.value ? `Saved for ${dayText(on)} ${at}` : 'Saved', () => store.set(id, before)); } render();
+    if (waiting) p.check = d || C.addDays(today, 7);
+    else if (d !== had) Object.assign(p, { day: d, fresh: false, week: C.monday(d || today) }, d ? {} : { time: '' }, it.later ? { later: false, pri: '' } : {}, it.later || d > today ? { from: '', carried: 0 } : {});
+    const before = store.set(id, p); if (before) toast('Saved', () => store.set(id, before)); render();
   };
-  const first = el('input', { placeholder: 'e.g. measure the ogrodek', id: 'e-first' });
-  show(el('label', { htmlFor: 'e-name' }, 'Task'), name, it.text !== it.name && el('p', { className: 'small' }, 'You typed: ' + it.text),
-    el('div', { className: 'two' }, el('div', {}, el('label', {}, 'Size'), el('div', { className: 'step' }, el('button', { type: 'button', ariaLabel: 'Smaller', onclick: () => step(-1) }, '−'), szl, el('button', { type: 'button', ariaLabel: 'Bigger', onclick: () => step(1) }, '+'))),
-      el('div', {}, el('label', { htmlFor: 'e-area' }, 'Category'), area, fresh), el('div', {}, dayLabel, day), timeBox,
-      el('div', {}, el('label', { htmlFor: 'e-proj' }, 'Project'), proj), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep)),
-    split && [el('label', { htmlFor: 'e-first' }, 'Smaller first step'), first, el('div', { className: 'acts' }, act('Start with this', () => {
-      const t = first.value.trim(); if (!t) return first.focus(); dlg.commit = null; dlg.close();
-      const o = parseOne(t), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || isMust(it), later: false, week: wk, src: 'typed' }), b = store.set(id, { ...down(it), project: it.project || it.name.toLowerCase() });
-      store.count('split'); toast('The rest is in Someday', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
-    steps, !one && el('div', { className: 'acts' }, bWait),
-    el('div', { className: 'acts end' }, one && act('Skip once', () => { dlg.commit = null; commit(); dlg.close(); skip(store.items.get(id)); }), !split && it.state !== 'waiting' && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', () => { dlg.commit = null; dlg.close(); remove(store.items.get(id)); }, 'bad'),
-      el('span', { className: 'gap' }), act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
-  if (split) first.focus(); else dlg.querySelector('.main')?.focus();
+  show(el('h2', {}, label(it)), it.text !== it.name && el('p', { className: 'small' }, 'You typed: ' + it.text),
+    el('div', { className: 'two' }, el('div', {}, el('label', { htmlFor: 'e-day' }, waiting ? 'Check back' : 'Day'), day), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep),
+      el('div', {}, el('label', {}, 'Size'), el('div', { className: 'step' }, el('button', { type: 'button', ariaLabel: 'Smaller', onclick: () => step(-1) }, '−'), szl, el('button', { type: 'button', ariaLabel: 'Bigger', onclick: () => step(1) }, '+')))),
+    el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
+  dlg.querySelector('.main')?.focus();
 }
 function rename(a) {
   const n = el('input', { value: a, id: 'r-name' });
   show(el('h2', {}, 'Rename category'), n, el('p', { className: 'small' }, 'Use the name of another category to merge the two.'), el('div', { className: 'acts' }, act('Save', () => {
     const v = n.value.trim(); dlg.close(); if (!v || v === a) return; const b = all().filter(x => x.area === a).map(x => [x.id, store.set(x.id, { area: v })]);
-    toast(`${a} is now ${v}`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('area_renamed'); render(); }, 'main'), act('Cancel', () => dlg.close())));
+    toast(`${a} is now ${v}`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); }, 'main'), act('Cancel', () => dlg.close())));
 }
 function more() {
-  const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: window.claude ? 'All devices are up to date.' : 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status];
-  const note = el('textarea', { rows: 2, placeholder: 'What annoyed you?', id: 'm-note' }), n = Object.entries(store.usage[today] || {}).filter(([k, v]) => typeof v === 'number' && !['sent', 'v'].includes(k)).map(([k, v]) => `${k.replaceAll('_', ' ')} ${v}`).join(', ');
-  show(el('h2', {}, 'More'), el('p', { className: 'small' }, st), el('label', { htmlFor: 'm-note' }, 'This annoys me'), note, el('div', { className: 'acts' }, act('Save note', () => { if (note.value.trim()) { store.note(ui.screen, note.value.trim()); dlg.close(); toast('Noted'); } }, 'main')),
-    el('div', { className: 'acts' }, act('Fresh start', freshStart),
-      act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, (C.TAGS[x.tag] ? C.TAGS[x.tag] + ' ' : '') + x.name, x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } })),
-    el('h2', { className: 'part' }, 'Settings'), el('div', { className: 'acts' },
-      window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Calendar', calendarSettings), hiddenMeetings().length > 0 && act('Hidden meetings', showHidden), act('Claude', claudeSettings), act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)]),
-    el('p', { className: 'small' }, 'Counted today, without any task text: ' + (n || 'nothing yet')), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
-}
-// It empties the week, so it asks first.
-function freshStart() {
-  const l = all().filter(x => inWeek(x) && !x.meeting && !x.repeat);
-  show(el('h2', {}, l.length ? `Move ${l.length} ${l.length === 1 ? 'task' : 'tasks'} to Someday?` : 'Nothing to move'), el('p', { className: 'small' }, l.length ? 'This empties your week, and clears their days, times and musts. Meetings and repeats stay.' : 'Your week has only meetings and repeats.'), el('div', { className: 'acts end' }, act(l.length ? 'Cancel' : 'Close', () => dlg.close()), l.length > 0 && act('Move them', () => {
-    dlg.close(); const b = l.map(x => [x.id, store.set(x.id, down(x))]); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render();
-  }, 'main')));
+  const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status], hidden = hiddenMeetings().length;
+  show(el('h2', {}, 'Settings'), el('p', { className: 'small' }, st),
+    el('div', { className: 'acts' }, act('Calendar', calendarSettings), hidden > 0 && act(`Hidden meetings (${hidden})`, showHidden), act('Claude', claudeSettings), act('Connect sheet', connectSheet)), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
 }
 // --- calendar and Claude ---
 const copyFile = (text, file) => act(text, async e => { try { await navigator.clipboard.writeText(await (await fetch(file)).text()); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } });
@@ -743,7 +680,7 @@ function connectSheet() {
   show(el('h2', {}, 'Connect your sheet'), el('p', { className: 'small' }, 'Copy the code from the Connect tab of your sheet. Do this once on each device, inside the app on your home screen.'), k, msg, el('div', { className: 'acts' }, act('Connect', async () => {
     const m = k.value.trim().match(/^(https:\/\/script\.google\.com\/\S+\/exec)#(\S{20,})$/); if (!m) { msg.textContent = 'That doesn’t look like the whole code. It starts with https://script.google.com.'; return; }
     msg.textContent = 'Connecting…'; const old = store.remote, r = sheetRemote(store, m[1], m[2]); store.cursor = 0;
-    try { await r.sync([], []); } catch (e) { store.remote = old; msg.textContent = e.message === 'wrong key' ? 'The sheet refused this code.' : 'No answer from the sheet. Check the connection and that the script is deployed for Anyone.'; return; }
+    try { await r.sync([]); } catch (e) { store.remote = old; msg.textContent = e.message === 'wrong key' ? 'The sheet refused this code.' : 'No answer from the sheet. Check the connection and that the script is deployed for Anyone.'; return; }
     store.write('url', m[1]); store.write('key', m[2]); store.setStatus('synced'); all().forEach(x => store.dirty.add(x.id)); store.connect(r); dlg.close(); toast('Connected'); render();
   }, 'main')));
 }
@@ -814,26 +751,24 @@ function newDay() {
   // Before week-12 a task could be prioritised without being in the week. Those move into Any day.
   for (const x of all()) if (x.pri === 'up' && x.state === 'open') store.set(x.id, { pri: '', ...(x.later ? { later: false, fresh: false, week: C.monday(C.iso(new Date())) } : {}) });
   today = C.iso(new Date()); if (!store.items.size) return;
-  for (const it of all()) { const p = C.roll(it, today); if (p) { store.set(it.id, p); if (p.carried) store.count('carried'); if (p.missed) store.count('missed'); } }
+  for (const it of all()) { const p = C.roll(it, today); if (p) store.set(it.id, p); }
 }
-const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); setEdit(); if (ui.quick) quickClose(); document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
+const go = s => { ui.screen = s; saveName(); setEdit(); if (ui.quick) quickClose(); document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
 // On a wide screen the week opens at today, with the days before it one scroll up.
 function toToday() { const t = ui.screen === 'week' && innerWidth >= 1000 && document.querySelector('.today'), y = t ? t.getBoundingClientRect().top : 0; if (y > innerHeight * .45) scrollBy(0, y - 90); }
 $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all'); $('tab-done').onclick = () => go('done'); $('more').onclick = more;
-$('hide').onclick = () => { ui.hide = !ui.hide; try { localStorage.setItem('tasks.hide', ui.hide ? '1' : '0'); } catch {} store.count('hide_work'); render(); };
+$('hide').onclick = () => { ui.hide = !ui.hide; try { localStorage.setItem('tasks.hide', ui.hide ? '1' : '0'); } catch {} render(); };
 addEventListener('keydown', e => {
   const special = e.altKey && !e.metaKey && /^\p{L}$/u.test(e.key) && e.key > '\x7f'; // ł, ż and the like, typed with Option or AltGr
   if (dlg.open || e.metaKey || ((e.ctrlKey || e.altKey) && !special)) { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && undo && document.activeElement !== input) { e.preventDefault(); doUndo(); } return; }
   if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^[\p{L}\p{N}]$/u.test(e.key)) adding(true); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } opened = performance.now(); openedAt = Date.now(); store.count('opened'); newDay(); render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } newDay(); render(); });
 matchMedia('(min-width:1000px)').addEventListener('change', () => render());
 addEventListener('pagehide', () => store.flush());
 setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 60000);
 
-newDay(); render(); toToday(); store.count('opened');
-window.claude?.hot?.snapshot(() => ({ v: input.value })); window.claude?.hot?.ready?.(d => { if (d?.v && !input.value) { input.value = d.v; guess(); } });
-if (window.claude?.use) claudeRemote(store).then(r => { if (r) store.connect(r); });
-else { const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
+newDay(); render(); toToday();
+{ const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
 let rolled = false; const oldChange = store.onChange; store.onChange = () => { if (store.loaded && !rolled) { rolled = true; newDay(); } oldChange(); };
 }
