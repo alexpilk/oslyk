@@ -35,7 +35,8 @@ const Donkey = (() => {
   const RATIO = 833 / 760, still = matchMedia('(prefers-reduced-motion:reduce)'), wide = matchMedia('(min-width:1000px)');
   const box = document.createElement('div'); box.id = 'donkey'; box.ariaHidden = 'true'; box.innerHTML = `<div class="d-duck"><div class="d-turn">${ART}</div></div>`; document.body.append(box);
   const duck = box.firstChild, turn = duck.firstChild, loads = [...box.querySelectorAll('.d-box')], pick = l => l[Math.floor(Math.random() * l.length)];
-  let at = null, x = 0, timer, looking, moves = 0;
+  let at = null, x = 0, timer, looking, moves = 0, met = false, due = 0;
+  const now = () => performance.now(), later = ms => { if (due > now() && due <= now() + ms) return; due = now() + ms; after(ms, show); }; // the soonest time he comes back
   const after = (ms, f) => { clearTimeout(timer); timer = setTimeout(f, ms); };
   const busy = () => document.hidden || document.querySelector('dialog[open], .edit, .quick, .adding, .dragging');
 
@@ -74,17 +75,17 @@ const Donkey = (() => {
   }
 
   // --- moving ---
-  const put = () => { box.style.transform = `translate(${x}px, ${at.y + scrollY - at.h}px)`; };
+  const put = () => { at.scroll = scrollY; box.style.transform = `translate(${x}px, ${at.y + scrollY - at.h}px)`; };
   const pose = (...c) => { box.classList.remove('walk', 'eat', 'nap', 'hop', 'ear', 'tail', 'blink'); if (c.length) { void box.offsetWidth; box.classList.add(...c); } };
   function show() {
     if (busy()) return; if (at) return act();
-    const l = places(); if (!l.length) return after(6000, show);
+    const l = places(); if (!l.length) return later(6000);
     const best = Math.max(...l.map(p => p.h)), p = pick(l.filter(p => p.h >= best * .7)), w = p.h * RATIO;
-    at = p; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose();
+    at = p; moves = 0; x = p.a + Math.random() * (p.b - p.a - w); pose(); duck.style.transition = 'none'; box.classList.remove('gone'); void box.offsetWidth; duck.style.transition = '';
     box.style.width = w + 'px'; box.style.height = p.h + 'px'; box.style.transition = 'none'; box.style.setProperty('--ln', Math.max(6.5, 640 / p.h)); turn.classList.toggle('left', x + w / 2 > (p.a + p.b) / 2); put();
     void box.offsetWidth; box.classList.add('up'); if (!still.matches) after(2500, act);
   }
-  function hide(again = 1500) { if (at) { freeze(); at = null; box.classList.remove('up'); pose(); } after(again, show); }
+  function hide(again = 1500, fade) { met = false; if (at) { freeze(); at = null; due = 0; clearTimeout(timer); box.classList.toggle('gone', !!fade); box.classList.remove('up'); pose(); } later(again); }
   function freeze() { // stop where he is, in the middle of a walk
     if (!box.classList.contains('walk')) return; x = new DOMMatrix(getComputedStyle(box).transform).e; box.style.transition = 'none'; put();
   }
@@ -95,7 +96,7 @@ const Donkey = (() => {
   const idle = () => { pose(); after(3000 + Math.random() * 6000, act); };
   const eat = () => { pose('eat'); after(6000, idle); };
   function act() {
-    if (busy() || !at || still.matches) return; if (++moves > 9) return hide();
+    if (busy() || !at || met || still.matches) return; if (++moves > 9) return hide();
     const w = at.h * RATIO, room = at.b - at.a - w, r = Math.random();
     if (r < .4 && room > w * .4) return walk(at.a + Math.random() * room);
     if (r < .55) return eat();
@@ -106,14 +107,15 @@ const Donkey = (() => {
   // --- what the app tells him ---
   const same = () => at && grounds().find(g => g.key === at.key);
   // The page was drawn again or scrolled: he goes along with his line, and leaves when something new stands there.
-  function look() {
+  function look(drawn) {
     const g = same(); if (at && g && !at.edge && g.y !== at.y) { freeze(); at.y = g.y; box.style.transition = 'none'; put(); }
+    if (at && drawn) { if (!g) hide(450, true); else check(); } // his line is gone, as on another screen: he fades at once and soon comes up on a new one
     clearTimeout(looking); looking = setTimeout(check, 350);
   }
   function check() {
-    if (busy()) return hide(3000); if (!at) return after(1200, show);
+    if (busy()) return hide(3000); if (!at) return later(1200);
     const w = at.h * RATIO, p = places().find(p => p.key === at.key && p.h >= at.h && x >= p.a - 9 && x + w <= p.b + 9);
-    if (p) { at.a = p.a; at.b = p.b; at.y = p.y; if (!box.classList.contains('walk')) { put(); if (!still.matches) after(4000, act); } } else hide();
+    if (p) { at.a = p.a; at.b = p.b; at.y = p.y; if (scrollY !== at.scroll) freeze(); if (met) put(); else if (!box.classList.contains('walk')) { put(); if (!still.matches) after(4000, act); } } else hide(600);
   }
   // The boxes on his back are what is still open today, up to three.
   const load = n => loads.forEach((b, i) => b.classList.toggle('gone', i >= n));
@@ -126,10 +128,17 @@ const Donkey = (() => {
     const go = n.animate([0, .2, .4, .6, .8, 1].map(t => ({ transform: `translate(${(1 - t) ** 2 * from.x + 2 * t * (1 - t) * mx + t * t * to.x}px, ${(1 - t) ** 2 * from.y + 2 * t * (1 - t) * my + t * t * to.y}px) rotate(${t * 400}deg) scale(${1 - t * .3})` })), { duration: Math.min(900, 420 + far * .6), easing: 'ease-in-out' });
     go.onfinish = go.oncancel = () => { n.remove(); if (!at) return; if (party) { pose('hop'); after(1900, eat); } else eat(); };
   }
-  addEventListener('scroll', () => { if (at?.edge) hide(2500); look(); }, { passive: true });
+  // Under the mouse he stops and flicks his ears. Only the place of the mouse is read, so a click still goes to what is behind him.
+  const ears = () => { pose('ear'); after(1500, ears); };
+  addEventListener('pointermove', e => {
+    if (!at || e.pointerType !== 'mouse' || still.matches || busy()) return; const b = box.getBoundingClientRect(), k = b.width / 833, l = turn.classList.contains('left') ? 100 : 130;
+    const on = e.clientX > b.left + l * k && e.clientX < b.right - (230 - l) * k && e.clientY > b.top && e.clientY < b.bottom; if (on === met) return;
+    met = on; if (on) { freeze(); ears(); } else idle();
+  }, { passive: true });
+  addEventListener('scroll', () => { if (at?.edge && scrollY !== at.scroll) hide(1500); look(); }, { passive: true });
   document.addEventListener('scroll', e => { if (e.target.classList?.contains('now') && at?.edge) hide(2500); }, { capture: true, passive: true });
   addEventListener('resize', () => { if (at) hide(2000); });
   document.addEventListener('focusin', () => { if (at && busy()) hide(3000); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); clearTimeout(looking); } else look(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { due = 0; clearTimeout(timer); clearTimeout(looking); } else look(); });
   return { look, load, feed };
 })();

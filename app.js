@@ -843,7 +843,7 @@ function render() {
   if (typing) { q.focus({ preventScroll: true }); q.setSelectionRange(at, at); }
   if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); }
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
-  Donkey.load(todo()); Donkey.look();
+  Donkey.load(todo()); Donkey.look(true);
 }
 function newDay() {
   // Before week-12 a task could be prioritised without being in the week. Those move into Any day.
