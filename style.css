@@ -143,6 +143,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 dialog label{display:block;color:var(--dim);margin-top:12px}
 dialog input,dialog select,dialog textarea{width:100%;min-height:46px;border:0;padding:8px 12px;background-color:var(--fill);margin-top:4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.step{display:flex;align-items:center;margin-top:4px;background:var(--fill)}.step button{width:44px;height:46px;font-size:22px}.step span{flex:1;text-align:center;white-space:nowrap}
+.area-form{display:grid;grid-template-columns:60px minmax(0,1fr);gap:8px}#n-emoji{text-align:center;font-size:24px;padding:4px}.ideas{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;margin-top:8px}.ideas button{min-height:44px;font-size:22px;border-radius:8px}.ideas button:hover{background:var(--fill)}
 dialog .check{display:flex;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:18px}dialog .check input{width:22px;min-height:22px;margin:0;flex:none}
 dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:6px}.cal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .end .gap{flex:1}[hidden]{display:none!important}
