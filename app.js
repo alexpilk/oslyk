@@ -40,6 +40,8 @@ const dump = (l = all()) => l.filter(inDump).sort((a, b) => (b.order ?? b.create
 const lateFor = it => (it.day < today && !it.meeting ? today : it.day); // a repeat that slipped shows under today
 const onDay = (d, l = all()) => l.filter(x => (live(x) && !x.later && x.day && lateFor(x) === d && (x.day >= today || !x.meeting)) || (x.state === 'waiting' && shown(x) && x.check && (x.check < today ? today : x.check) === d)).sort(timed);
 const anyDay = (l = all()) => l.filter(x => inWeek(x) && !inDump(x) && (!x.day || x.day > C.addDays(C.monday(today), 6))).sort((a, b) => !!b.must - !!a.must || byOrder(a, b));
+// Prioritised in Plan is the same list as this week: Any day, and what already has a day in it.
+const picked = (l = all()) => new Set([...anyDay(l), ...l.filter(x => live(x) && !x.later && !x.meeting && x.day && x.day <= C.addDays(C.monday(today), 6))].map(x => x.id));
 const doneOn = d => all().filter(x => x.state === 'done' && x.doneAt === d && !x.split && shown(x)).sort(byOrder);
 // Meetings from the calendars chosen in ••• › Calendar. One that was also typed in shows up once.
 const eventOf = e => ({ ...e, ev: true, tag: C.TAGS[e.as] ? e.as : '', area: C.TAGS[e.as] ? 'Work' : e.as });
@@ -139,9 +141,9 @@ function plan(it, day, extra = {}) {
   }
   change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
 }
-function toPlan(it) {
+function toPlan(it, extra = {}, said = 'Moved to Plan') {
   if (series(it)) { setEdit(); return skip(it); }
-  change(it.id, { later: true, week: '', day: '', time: '', fresh: false }, `Moved to Plan: ${label(it)}`, 'filed');
+  change(it.id, { later: true, week: '', day: '', time: '', fresh: false, ...extra }, `${said}: ${label(it)}`, 'filed');
 }
 
 // --- adding ---
@@ -359,7 +361,7 @@ function week() {
     waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Plan')),
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
-  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
+  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Prioritise tasks in Plan and they stand here.'))); s.dataset.drop = 'any';
   if (wide) now.append(s, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
   const day = d => {
     const l = onDay(d, laid()), done = doneOn(d), past = d < today;
@@ -465,29 +467,30 @@ function bringIn() {
 // --- planning: every category, to choose what to do this week ---
 function planning() {
   const f = el('input', { id: 'find', type: 'search', placeholder: 'Search, including finished tasks', value: ui.find, ariaLabel: 'Search', oninput: e => { ui.find = e.target.value; body(); } }), box = el('div'), wk = C.monday(today);
-  // The button on the right puts a task into this week, or takes it out again.
-  const choose = (x, grouped) => {
-    const on = !x.later && (inWeek(x) || x.day), w = x.state === 'waiting';
-    const rank = (to, icn, text) => el('button', { className: 'rank', ariaPressed: String(x.pri === to), title: text, ariaLabel: text + ': ' + x.name, onclick: () => { const was = x.pri === to; change(x.id, { pri: was ? '' : to }, was ? `Back in the middle: ${label(x)}` : `${to === 'up' ? 'Prioritised' : 'Buried'}: ${label(x)}`, 'pri_' + (was ? 'off' : to)); } }, icon(icn));
-    return row(x, { cls: on ? 'on' : '', sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: w ? (x.check ? 'check ' + niceDate(x.check) : 'waiting') : size(x), extra: [rank('up', 'up', 'Prioritise'), rank('down', 'down', 'Bury'),
-      !w && el('button', { className: 'pickme', ariaPressed: String(!!on), title: on ? 'Move back to Plan' : 'Do it this week', ariaLabel: (on ? 'Move back to Plan: ' : 'Do it this week: ') + x.name, onclick: () => (on ? toPlan(x) : plan(x, '')) }, on ? (x.day ? (x.day <= C.addDays(wk, 6) ? dayName(x.day) : niceDate(x.day)) : icon('check')) : icon('plus'))] });
+  // The up arrow puts a task into Any day, or takes it out again. A task with a day after this week waits for that day.
+  const choose = (x, on, grouped) => {
+    const w = x.state === 'waiting', ahead = !on && !x.later && x.day, down = !on && x.pri === 'down';
+    const rank = (icn, text, pressed, onclick) => el('button', { className: 'rank', ariaPressed: String(pressed), title: text, ariaLabel: text + ': ' + x.name, onclick }, icon(icn));
+    return row(x, { cls: on ? 'on' : '', sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: w ? (x.check ? 'check ' + niceDate(x.check) : 'waiting') : on && x.day ? dayText(x.day) : ahead ? niceDate(x.day) : size(x), extra: [
+      !w && !ahead && rank('up', on ? 'Back to Plan' : 'Prioritise', on, () => (on ? toPlan(x) : plan(x, '', { pri: '' }))),
+      !(on && series(x)) && !ahead && rank('down', 'Bury', down, () => (on ? toPlan(x, { pri: 'down' }, 'Buried') : change(x.id, { pri: down ? '' : 'down' }, `${down ? 'Back in the middle' : 'Buried'}: ${label(x)}`, down ? 'pri_off' : 'pri_down')))] });
   };
   function body() {
-    const q = ui.find.toLowerCase().trim();
+    const q = ui.find.toLowerCase().trim(), top = picked(laid());
     if (q) {
       const hit = all().filter(x => shown(x) && x.state !== 'dropped' && [x.name, x.text, x.project, x.area].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.state === 'done') - (b.state === 'done') || byOrder(a, b));
-      box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x)));
+      box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x, top.has(x.id))));
       return;
     }
     const g = el('div', { className: 'areas' }), rank = x => (x.state === 'waiting' ? 1 : x.later ? 0 : 2);
     for (const a of areas()) {
       const l = laid().filter(x => x.area === a && shown(x) && (x.state === 'open' || x.state === 'waiting') && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
-      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, n = l.filter(x => rank(x) === 2).length, up = l.filter(x => x.pri === 'up'), down = l.filter(x => x.pri === 'down'), mid = l.filter(x => !x.pri);
+      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, up = l.filter(x => top.has(x.id)).sort((p, q) => !!q.must - !!p.must || (p.day || '9').localeCompare(q.day || '9') || byOrder(p, q)), n = up.length, rest = l.filter(x => !top.has(x.id)), down = rest.filter(x => x.pri === 'down'), mid = rest.filter(x => x.pri !== 'down');
       // Two or more tasks of one project, such as an album, stand together under its name.
       const groups = new Map(); for (const x of mid) if (x.project) groups.set(x.project, [...(groups.get(x.project) || []), x]); for (const [p, xs] of groups) if (xs.length < 2) groups.delete(p);
       g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length))), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
-        isOpen && up.length > 0 && el('div', { className: 'first' }, el('h3', {}, 'Prioritised'), up.map(x => choose(x))), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
-        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, true)))),
+        isOpen && up.length > 0 && el('div', { className: 'first' }, el('h3', {}, 'Prioritised'), up.map(x => choose(x, true))), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
+        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, false, true)))),
         isOpen && down.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, down, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
     }
     const olds = lookBack();
@@ -704,6 +707,8 @@ function render() {
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
 }
 function newDay() {
+  // Before week-12 a task could be prioritised without being in the week. Those move into Any day.
+  for (const x of all()) if (x.pri === 'up' && x.state === 'open') store.set(x.id, { pri: '', ...(x.later ? { later: false, fresh: false, week: C.monday(C.iso(new Date())) } : {}) });
   today = C.iso(new Date()); if (!store.items.size) return;
   for (const it of all()) { const p = C.roll(it, today); if (p) { store.set(it.id, p); if (p.carried) store.count('carried'); if (p.missed) store.count('missed'); } }
 }
