@@ -232,8 +232,8 @@
     if (it.meeting) { if (it.day && it.day < wk) { if (it.repeat) p.day = nextDue({ ...it }, addDays(wk, -1)); else p.state = 'done'; } return Object.keys(p).length ? p : null; }
     const late = it.day && it.day < today && it.repeat === 'daily' ? { day: today } : it.day && it.day < wk && it.repeat === 'weekly' ? { day: nextDue(it, addDays(wk, -1)) } : null;
     if (late) { late.missed = (it.missed || 0) + 1; return late.missed >= 2 * patience(it) ? { later: true, day: '', week: '', missed: 0, paused: true } : late; }
-    if (it.day && it.day < today && !it.repeat) { p.day = ''; p.time = ''; }
-    if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.carried = (it.carried || 0) + 1; }
+    if (it.day && it.day < today && !it.repeat) { p.day = ''; p.time = ''; if (!it.from) p.from = it.day; } // `from` is the day it was first meant for
+    if (it.week && it.week < wk && visible(it, today) && !it.repeat) { p.week = wk; p.carried = (it.carried || 0) + Math.round((date(wk) - date(it.week)) / 6048e5); }
     return Object.keys(p).length ? p : null;
   }
 

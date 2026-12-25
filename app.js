@@ -29,12 +29,36 @@ const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekda
 const niceDate = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const areas = () => { const s = new Set(C.AREAS.slice(0, -1)); all().forEach(i => i.area && s.add(i.area)); s.add('Other'); return [...s]; };
 
+// --- the four steps: every open task stands on exactly one ---
+// Must and This week are in the week, Someday and Buried only in Plan. They are read from the fields `later`, `must` and `pri`; a day says when, not how important.
+const STEPS = ['buried', 'someday', 'week', 'must'], STEP = { must: 'Must', week: 'This week', someday: 'Someday', buried: 'Buried' };
+const stepOf = it => (it.later ? (it.pri === 'down' ? 'buried' : 'someday') : it.must ? 'must' : 'week');
+const isMust = it => it.state === 'open' && stepOf(it) === 'must';
+const isAhead = it => !it.later && !C.visible(it, today); // it has a day after this week and waits for it
+const down = (it, pri = '') => ({ later: true, must: false, pri, week: '', day: '', time: '', fresh: false, from: '', carried: 0, ...(it.meeting ? { meeting: false } : {}) });
+function setStep(it, to) {
+  if (to === 'someday' || to === 'buried') return toPlan(it, to);
+  const p = { must: to === 'must', later: false, pri: '', fresh: false }, day = isAhead(it) && to === 'week' ? '' : it.day || '';
+  if (it.later) Object.assign(p, { from: '', carried: 0, order: between(anyDay(), Infinity) });
+  if (day !== (it.day || '')) Object.assign(p, { day, time: '' });
+  if (!series(it)) p.week = C.monday(day || today);
+  change(it.id, p, `${STEP[to]}: ${label(it)}`, 'step_' + to);
+}
+// What was not done on its day, or in its week, says so until it is finished, moved down or given a later day.
+function carriedText(it) {
+  if (it.state !== 'open' || it.later || it.meeting) return '';
+  const d = it.day && it.day < today ? it.day : it.from, n = it.repeat ? 0 : it.carried || 0;
+  if (d) return 'Carried over from ' + (d === C.addDays(today, -1) ? 'yesterday' : d > C.addDays(today, -7) ? dayName(d) : niceDate(d));
+  return n ? `Carried over from ${n > 1 ? n + ' weeks ago' : 'last week'}` : '';
+}
+
 // The opened task keeps the place it was opened in, whatever is set in it, and moves when it is closed.
 function setEdit(id) { if (document.activeElement?.matches('#when, #how, .area-pick')) document.activeElement.blur(); ui.edit = id || null; ui.was = id ? store.items.get(id) || null : null; }
 const laid = () => (ui.was ? all().map(x => (x.id === ui.edit && (x.state === 'open' || x.state === 'waiting') ? ui.was : x)) : all());
 
 // --- the lists of the week screen: what waits to be sorted, each day, and this week without a day ---
-const timed = (a, b) => (a.time || '99').localeCompare(b.time || '99') || byOrder(a, b);
+// Musts without a time come first, then what has a time, then the rest.
+const slot = x => x.time || (!x.ev && isMust(x) ? '' : '99'), timed = (a, b) => slot(a).localeCompare(slot(b)) || byOrder(a, b);
 const inDump = it => live(it) && !!it.fresh && !it.day && !it.later && !it.meeting;
 const dump = (l = all()) => l.filter(inDump).sort((a, b) => (b.order ?? b.created) - (a.order ?? a.created));
 const lateFor = it => (it.day < today && !it.meeting ? today : it.day); // a repeat that slipped shows under today
@@ -44,7 +68,7 @@ const anyDay = (l = all()) => l.filter(x => inWeek(x) && !inDump(x) && (!x.day |
 const isFollow = it => it.state === 'waiting' && shown(it);
 const follows = (l = all()) => l.filter(isFollow).sort((a, b) => (a.check || '9').localeCompare(b.check || '9') || byOrder(a, b));
 const due = it => !!it.check && it.check <= today;
-// Prioritised in Plan is the same list as this week: Any day, and what already has a day in it.
+// Must and This week in Plan are the same tasks as in the week: Any day, and what already has a day in it.
 const picked = (l = all()) => new Set([...anyDay(l), ...l.filter(x => live(x) && !x.later && !x.meeting && x.day && x.day <= C.addDays(C.monday(today), 6))].map(x => x.id));
 const doneOn = d => all().filter(x => x.state === 'done' && x.doneAt === d && !x.split && shown(x)).sort(byOrder);
 // Meetings from the calendars chosen in ••• › Calendar. One that was also typed in shows up once.
@@ -128,10 +152,10 @@ function reopen(it) {
   const a = store.set(it.id, { state: 'dropped', src: 'undone' }), b = store.set(s.id, { day: it.day, lastDone: '' }); store.count('reopened');
   toast(`${label(s)} is open again`, () => { store.set(it.id, a); if (b) store.set(s.id, b); }); render();
 }
-const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
+const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, must: !!it.must && !it.later, pri: '', week: C.monday(today), fresh: false }, `${label(it)} is open again`, 'reopened');
 function restore(it) {
   const state = it.doneAt ? 'done' : it.check ? 'waiting' : 'open', old = state === 'open' && it.day && it.day < today && !it.repeat;
-  change(it.id, { state, ...(old ? { day: '', time: '' } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`, 'restored');
+  change(it.id, { state, ...(old ? { day: '', time: '', from: it.from || it.day } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`, 'restored');
 }
 // Give a task a day, or '' for some time this week. A task from the dump brings up the next one, so the dump can be sorted in one go.
 function plan(it, day, extra = {}) {
@@ -140,14 +164,15 @@ function plan(it, day, extra = {}) {
     setEdit(); // one time of it leaves the series, so there is nothing left to set here
     if (day === lateFor(it)) return change(it.id, extra) ?? render();
     const all = () => { back(); change(it.id, { day: day || it.day, missed: 0, ...('time' in extra ? { time: extra.time } : {}) }, `Moved all: ${label(it)}`, 'to_day'); };
-    const { back } = takeOne(it, { day, time: day ? it.time : '', must: !!it.must, meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra }); store.count(day ? 'to_day' : 'to_week');
+    const { back } = takeOne(it, { day, time: day ? it.time : '', must: isMust(it), meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra }); store.count(day ? 'to_day' : 'to_week');
     toast(`Moved once: ${label(it)}`, back, day && ['Move all', all]); return render();
   }
-  change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
+  const again = it.later || day > today; // a new start, so it no longer counts as carried over
+  change(it.id, { day, time: day ? it.time : '', later: false, must: isMust(it), pri: '', ...(again ? { from: '', carried: 0 } : {}), fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
 }
-function toPlan(it, extra = {}, said = 'Moved to Plan') {
+function toPlan(it, to = 'someday') {
   if (series(it)) { setEdit(); return skip(it); }
-  change(it.id, { later: true, week: '', day: '', time: '', fresh: false, ...extra }, `${said}: ${label(it)}`, 'filed');
+  change(it.id, down(it, to === 'buried' ? 'down' : ''), `${STEP[to]}: ${label(it)}`, 'step_' + to);
 }
 
 // --- adding ---
@@ -156,24 +181,25 @@ let typing = 0;
 function addText(raw, at) {
   const list = C.parseNote(raw, today, model, clock(), at?.day); if (!list.length) return;
   if (at?.area) for (const o of list) { o.area = at.area; if (at.area !== 'Work') o.tag = ''; if (at.project) o.project = at.project; if (!o.day && !o.repeat && o.state === 'open') o.later = true; }
+  for (const o of list) if (o.must) o.later = false; // “!” puts it in this week, also when typed in Plan
   if (at?.follow) for (const o of list) if (o.state === 'open') C.followUp(o, today);
   const known = new Map(all().filter(i => i.state === 'open' || i.state === 'waiting').map(i => [C.same((i.tag || '') + ' ' + i.name), i]));
   const made = [], moved = [], already = [], wk = C.monday(today);
   for (const o of list) {
     const key = C.same((o.tag || '') + ' ' + o.name), old = known.get(key);
     if (old && !o.meeting && !o.repeat) {
-      const p = {}; if (old.later && !o.later) { p.later = false; p.week = wk; p.fresh = !at; } if (at?.area && old.area !== at.area) { p.area = at.area; p.tag = o.tag; } if (at?.any && old.fresh) p.fresh = false; if (o.must && !old.must) p.must = true; if (o.day) { p.day = o.day; p.time = o.time; if (at) Object.assign(p, { later: false, fresh: false, week: C.monday(o.day) }); }
+      const p = {}; if (old.later && !o.later) Object.assign(p, { later: false, must: false, pri: '', from: '', carried: 0, week: wk, fresh: !at }); if (at?.area && old.area !== at.area) { p.area = at.area; p.tag = o.tag; } if (at?.any && old.fresh) p.fresh = false; if (o.must) p.must = true; if (o.day) { p.day = o.day; p.time = o.time; if (at) Object.assign(p, { later: false, fresh: false, week: C.monday(o.day) }); }
       if (o.state === 'waiting' && old.state === 'open') Object.assign(p, asFollow(o.check));
       const b = store.set(old.id, p); if (b) moved.push([old.id, b]); else already.push(old); continue;
     }
     const it = store.add({ ...o, week: o.later ? '' : wk, fresh: !at && !o.later && !o.meeting && !o.day && o.state === 'open', src: 'typed' }); known.set(key, it); made.push(it);
   }
   // In a section, new tasks come first, in the order they were typed.
-  if (at && !at.follow) made.forEach((it, i) => { const l = (at.area ? all().filter(x => x.area === it.area && x.later) : it.day ? onDay(it.day) : anyDay().filter(x => !!x.must === !!it.must)).filter(x => !made.includes(x) && !x.time); if (l.length) store.set(it.id, { order: Math.min(...l.map(x => x.order ?? x.created)) - 1000 * (made.length - i) }); });
+  if (at && !at.follow) made.forEach((it, i) => { const l = (it.later ? all().filter(x => x.area === it.area && x.later) : it.day ? onDay(it.day) : anyDay().filter(x => !!x.must === !!it.must)).filter(x => !made.includes(x) && !x.time); if (l.length) store.set(it.id, { order: Math.min(...l.map(x => x.order ?? x.created)) - 1000 * (made.length - i) }); });
   store.count(at ? 'add_here' : list.length > 1 ? 'dump' : 'add', typing ? performance.now() - typing : null);
   if (opened && Date.now() - openedAt < 120000) store.count('open_to_saved', performance.now() - opened);
   opened = 0; typing = 0;
-  const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Follow-ups' : made[0].later ? 'Plan' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
+  const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Follow-ups' : made[0].later ? 'Someday' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
   const ids = [...made, ...already].map(i => i.id).concat(moved.map(([id]) => id)), hid = ids.map(id => store.items.get(id)).find(x => x.later && shown(x));
   const away = ui.screen !== 'week' && ids.some(id => !store.items.get(id).later);
   const text = parts.join(', '), back = made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null;
@@ -192,7 +218,7 @@ function guess() {
   if (!o || list.some(x => x.text !== o.text)) return show(`${list.length} tasks`);
   const typed = v.trim().replace(C.codeStart(), ''), many = list.length > 1; // one line on several weekdays
   show([o.name !== typed && `“${o.name}”`, emo(o) + ' ' + o.area, o.project && 'project ' + o.project, o.must && 'must',
-    many ? `every ${list.map(x => dayName(x.day)).join(', ')} ${o.time}`.trim() : o.state === 'waiting' ? 'follow-up, check ' + niceDate(o.check) : o.later ? 'in Plan' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
+    many ? `every ${list.map(x => dayName(x.day)).join(', ')} ${o.time}`.trim() : o.state === 'waiting' ? 'follow-up, check ' + niceDate(o.check) : o.later && !o.must ? 'someday' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
     !many && (o.every > 1 ? repeats(o) : o.repeat), !o.meeting && size(o)].filter(Boolean).join(' · '));
 }
 // The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
@@ -233,7 +259,7 @@ function reveal(ids, screen) {
   const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); setEdit(); ui.screen = screen;
   if (screen === 'week' && l.some(x => x.day >= from && x.day < C.addDays(from, 7))) ui.open.next = true;
   if (screen === 'week' && l.some(isFollow)) ui.open.follow = ui.open.follows = true;
-  if (screen === 'all') for (const x of l) ui.open['p:' + x.area + ':' + x.project] = ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = true;
+  if (screen === 'all') for (const x of l) ui.open['p:' + x.area + ':' + x.project] = ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = ui.open['c:' + x.area] = true;
   render(); unlight();
   const n = document.querySelector('.row.lit'); if (!n) return;
   const b = n.getBoundingClientRect(), open = document.body.classList.contains('adding'), top = (open ? $('add') : document.querySelector('header')).getBoundingClientRect().bottom, end = (visualViewport?.height || innerHeight) - 70;
@@ -248,11 +274,11 @@ function matches(v) {
   const hits = all().filter(x => shown(x) && x.state !== 'dropped' && !x.meeting).map(x => ({ x, n: C.same(x.name) })).filter(({ n }) => n !== q && ws.every(w => (' ' + n).includes(' ' + w)))
     .sort((a, b) => (a.x.state === 'done') - (b.x.state === 'done') || !a.n.startsWith(q) - !b.n.startsWith(q) || b.x.created - a.x.created).filter(({ n }) => !seen.has(n) && seen.add(n)).slice(0, 3);
   for (const { x } of hits) {
-    const where = x.state === 'done' ? 'again' : x.state === 'waiting' ? 'follow-up' : x.later ? 'from Plan' : 'this week';
+    const where = x.state === 'done' ? 'again' : x.state === 'waiting' ? 'follow-up' : STEP[stepOf(x)].toLowerCase();
     box.append(el('button', { type: 'button', className: 'chip', onpointerdown: e => e.preventDefault(), onclick: () => {
       input.value = ''; guess(); store.count('match_used');
       if (x.state === 'done') { const n = store.add({ text: x.text, name: x.name, area: x.area, tag: x.tag || '', project: x.project || '', size: x.size, state: 'open', must: false, later: false, day: '', time: '', repeat: '', check: '', meeting: false, week: wk, fresh: true, src: 'typed' }); toast(`Added ${label(n)}`, () => store.set(n.id, { state: 'dropped' })); render(); }
-      else if (x.later && x.state === 'open') change(x.id, { later: false, week: wk, fresh: true }, `${label(x)} is waiting to be sorted`); else edit(x.id);
+      else if (x.later && x.state === 'open') change(x.id, { later: false, must: false, pri: '', from: '', carried: 0, week: wk, fresh: true }, `${label(x)} is waiting to be sorted`); else edit(x.id);
     } }, label(x), el('span', {}, where)));
   }
 }
@@ -262,9 +288,10 @@ const at = x => x.order ?? x.created;
 const between = (l, i) => (!l.length ? Date.now() : i <= 0 ? at(l[0]) - 1000 : i >= l.length ? at(l[l.length - 1]) + 1000 : (at(l[i - 1]) + at(l[i])) / 2);
 // Musts come first among the tasks without a day, so a place between two musts makes a must.
 const mustAt = (it, l, i) => (l[i]?.must ? true : l[i - 1] && !l[i - 1].must ? false : !!it.must);
+// On a day a task moves within its own step: the musts, or the rest.
 // When all of Any day is shown, it stands by category, with the musts first. A task then moves among the musts and its own category.
 const grouped = () => !!ui.open.any && anyDay().length > anyMax() + 1;
-const among = (it, l) => (it.day || !grouped() ? l : l.filter(x => x.must || x.area === it.area));
+const among = (it, l) => (it.day ? l.filter(x => !!x.must === !!it.must) : !grouped() ? l : l.filter(x => x.must || x.area === it.area));
 function bump(it, dir) { // with the keyboard: Alt and an arrow
   const all = (it.day ? onDay(lateFor(it)) : anyDay()).filter(x => !x.time), l = among(it, all), to = l[l.findIndex(x => x.id === it.id) + dir], rest = all.filter(x => x.id !== it.id); if (!to || !l.includes(it)) return;
   const i = rest.indexOf(to) + (dir > 0 ? 1 : 0);
@@ -277,11 +304,18 @@ const ICON = { hide: 'M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
 const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
+// The arrows move a task one step up or down, the same everywhere. A repeat can't leave the week, and a task that waits for a later day has none.
+function arrows(it) {
+  if (it.state !== 'open' || it.meeting || isAhead(it)) return null;
+  const i = STEPS.indexOf(stepOf(it)), low = series(it) ? 2 : 0;
+  return [['up', i + 1], ['down', i - 1]].map(([n, to]) => { const s = to >= low && STEPS[to], text = s ? 'Move to ' + STEP[s] : ''; return el('button', { className: 'rank', title: text, ariaLabel: text + ': ' + it.name, disabled: !s, onclick: () => { saveName(); setEdit(); setStep(store.items.get(it.id), s); } }, icon(n)); });
+}
 function row(it, opt = {}) {
   if (ui.edit === it.id) return editor(store.items.get(it.id));
+  const sub = [opt.sub, carriedText(it)].filter(Boolean).join(' · ');
   const meta = opt.meta ?? (it.state === 'waiting' ? checkText(it) : it.time || '');
-  const r = el('div', { className: 'row' + (it.must ? ' must' : '') + (opt.cls ? ' ' + opt.cls : '') + (ui.lit?.has(it.id) ? ' lit' : ''), style: tint(it.area) }, tick(it, () => r),
-    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it, opt.sub)), el('span', { className: 'meta' }, meta), opt.extra, bin(it));
+  const r = el('div', { className: 'row' + (isMust(it) ? ' must' : '') + (opt.cls ? ' ' + opt.cls : '') + (ui.lit?.has(it.id) ? ' lit' : ''), style: tint(it.area) }, tick(it, () => r),
+    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it, sub)), el('span', { className: 'meta' }, meta), arrows(it), bin(it));
   r.dataset.id = it.id; return r;
 }
 // A meeting from the calendar has nothing to tick. Tapping it shows how long it takes, and lets you hide it.
@@ -314,11 +348,11 @@ function saveName() {
 }
 function saveTime() {
   const i = $('when'), it = i && store.items.get(i.dataset.id), v = i?.value; if (!it || v === (it.time || '')) return;
-  const day = v && !it.day ? dayFor(v) : it.day, b = store.set(it.id, { time: v, ...(day !== it.day ? { day, later: false, fresh: false, week: C.monday(day) } : {}) });
+  const day = v && !it.day ? dayFor(v) : it.day, b = store.set(it.id, { time: v, ...(day !== it.day ? { day, later: false, must: isMust(it), pri: '', fresh: false, week: C.monday(day) } : {}) });
   if (b) { store.count('fixed_time'); toast(v ? `${dayText(day)} ${v}: ${label(it)}` : `No time: ${label(it)}`, () => store.set(it.id, b)); }
 }
 // --- follow-ups: what one means and how to check it, in your own words, for Claude ---
-const asFollow = check => ({ state: 'waiting', check, day: '', time: '', week: '', later: false, fresh: false });
+const asFollow = check => ({ state: 'waiting', check, day: '', time: '', week: '', later: false, fresh: false, from: '', carried: 0 });
 const checkText = it => (!it.check ? '' : due(it) ? 'check today' : 'check ' + niceDate(it.check));
 const questions = id => [...store.sugg.values()].filter(s => s.ask && s.item === id && s.state === 'new');
 const asks = it => (it.how || it.nocheck ? null : questions(it.id)[0]);
@@ -357,21 +391,23 @@ const tune = (it, n, now) => { const i = C.SIZES.indexOf(it.size), to = C.SIZES[
 const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), el('button', { type: 'button', className: 'shut', title: 'Close', ariaLabel: 'Close', onclick: close }, icon('fold')));
 const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); setArea(now(), a); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)));
 const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null, 'fixed_area') ?? render();
+// The four steps as buttons, the highest first. A repeat stays in the week, so it has only two.
+const ladder = (it, on, pick) => el('div', { className: 'ladder', role: 'group', ariaLabel: 'How important' }, STEPS.filter((s, i) => i > 1 || !series(it)).reverse().map(s => el('button', { type: 'button', className: 'act', 'data-step': s, ariaPressed: String(s === on), onclick: () => pick(s) }, s === 'must' ? '🔥 Must' : STEP[s])));
 // Everything in here only sets something. The task stays open until Done, or a tap outside it.
 function editor(it) {
   const now = () => { saveName(); if (document.activeElement?.closest('.edit') && (document.activeElement.id !== 'name' || touch.matches)) document.activeElement.blur(); return store.items.get(it.id); };
   const waiting = it.state === 'waiting', sorting = !!ui.was && inDump(ui.was), next = sorting && nextOf(it), day = waiting ? it.check : it.day;
   const setDay = d => { const x = now(); if (waiting) change(x.id, { check: d }, `Check back ${dayText(d)}: ${label(x)}`, 'to_day'); else plan(x, d); };
-  const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) }, nameLine(it, tick(it, () => r)),
+  const r = el('div', { className: 'row edit' + (isMust(it) ? ' must' : ''), style: tint(it.area) }, nameLine(it, tick(it, () => r)),
     waiting && el('p', { className: 'small about' }, 'Follow-up. Check back on:'),
     el('div', { className: 'pick-days', role: 'group', ariaLabel: waiting ? 'Check back' : 'Day' }, daysFrom(today, 7).map(d => el('button', { className: 'day-pick', ariaPressed: String(day === d), onclick: () => setDay(d) }, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
     el('div', { className: 'picks' },
       waiting ? [act('Do it this week', () => { const x = now(); change(x.id, { state: 'open', check: '', later: false, week: C.monday(today) }, `This week: ${label(x)}`); }),
         !isWork(it) && el('button', { className: 'act', ariaPressed: String(!it.nocheck), onclick: () => { const x = now(); if (x.nocheck) change(x.id, { nocheck: false }); else leaveAlone(x); } }, 'Claude checks it')] : [
         el('button', { className: 'act', ariaPressed: String(!it.fresh && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
-        series(it) ? act('Skip once', () => toPlan(now())) : el('button', { className: 'act', ariaPressed: String(!!it.later), title: 'Not this week', onclick: () => toPlan(now()) }, 'In Plan'),
-        el('button', { className: 'act', ariaPressed: String(!!it.must), onclick: () => { const x = now(); change(x.id, { must: !x.must }, null, 'must'); } }, 'Must'),
+        series(it) && act('Skip once', () => toPlan(now())),
         !series(it) && !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up')]),
+    !waiting && ladder(it, isMust(it) || !(it.fresh || isAhead(it)) ? stepOf(it) : '', s => setStep(now(), s)),
     ...(waiting ? [howPart(it, now)].flat() : []),
     el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
       el('span', { className: 'tune' }, tune(it, -1, now), el('b', {}, C.SIZE_LABEL[it.size] || C.SIZE_LABEL[30]), tune(it, 1, now)), !sorting && areaPick(it, now)),
@@ -391,12 +427,13 @@ document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open 
 const act = (text, fn, cls = '') => el('button', { className: 'act ' + cls, type: 'button', onclick: fn }, text);
 function foldList(key, items, max, make) {
   const open = ui.open[key] || items.length <= max + 1, out = (open ? items : items.slice(0, max)).map(make);
-  if (items.length > max + 1) out.push(el('button', { className: 'fold', onclick: () => { ui.open[key] = !open; render(); } }, open ? 'Show less' : `+ ${items.length - max} more`));
+  const late = open ? 0 : items.slice(max).filter(carriedText).length; // nothing carried over hides without a word
+  if (items.length > max + 1) out.push(el('button', { className: 'fold', onclick: () => { ui.open[key] = !open; render(); } }, open ? 'Show less' : `+ ${items.length - max} more${late ? `, ${late} carried over` : ''}`));
   return out;
 }
 
 // --- the week ---
-const anyMax = () => Math.max(innerWidth >= 1000 ? 6 : 5, Math.min(12, anyDay().filter(x => x.must).length));
+const anyMax = () => Math.max(innerWidth >= 1000 ? 6 : 5, anyDay().filter(x => x.must).length); // every must is always in sight
 function byArea(l, make) {
   const groups = areas().map(a => [a, l.filter(x => !x.must && x.area === a)]).filter(([, xs]) => xs.length);
   return [...l.filter(x => x.must).map(make), ...groups.flatMap(([a, xs]) => [el('h3', { className: 'by' }, a, el('span', { className: 'n' }, ` ${xs.length}`)), ...xs.map(make)]), el('button', { className: 'fold', onclick: () => { ui.open.any = false; render(); } }, 'Show less')];
@@ -404,14 +441,14 @@ function byArea(l, make) {
 function week() {
   const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(laid()), now = el('div', { className: 'now' });
   now.append(...start(), el('section', { className: 'dump' }, el('h2', {}, waiting.length ? 'To sort' : 'Nothing to sort', waiting.length > 0 && el('span', { className: 'n' }, String(waiting.length)),
-    waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Plan')),
+    waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Someday in Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, down(x))]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Someday')),
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
-  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Prioritise tasks in Plan and they stand here.'))); s.dataset.drop = 'any';
+  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Tasks for this week without a day stand here. Move them up from Plan with ↑.'))); s.dataset.drop = 'any';
   const follow = followUps(wide); if (wide) now.append(s, follow, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
   const day = d => {
     const l = onDay(d, laid()), done = doneOn(d), past = d < today;
-    const list = el('div', { className: 'tasks' }, quickRow('day:' + d), [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
+    const list = el('div', { className: 'tasks' }, quickRow('day:' + d), [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '' })),
       past || done.length > 8 ? foldList('done:' + d, done, wide ? 4 : 3, x => doneRow(x)) : done.map(x => doneRow(x)));
     const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8))), !past && plusHere('day:' + d, d === today ? 'Today' : `${dayName(d)} ${+d.slice(8)}`, { day: d })), list);
     if (!past) s.dataset.drop = 'day:' + d; return s;
@@ -434,11 +471,11 @@ function accept(list) {
   const backs = [];
   for (const s of list) {
     const it = store.items.get(s.item), wk = C.monday(today);
-    if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'project', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
+    if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'project', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; if (it.later && (allow.must || allow.day)) Object.assign(allow, { must: !!allow.must, later: false, pri: '', from: '', carried: 0, week: wk }); if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.news) { const b = store.set(it.id, { state: 'open', check: '', later: false, week: wk }); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.dup) { const b = store.set(it.id, { state: 'dropped', dupOf: s.dup }); if (b) backs.push(() => store.set(it.id, b)); }
     if (s.add) {
-      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !!o.must || (!i && !!it?.must), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
+      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !(i > 0 && it) && (!!o.must || (!!it && isMust(it))), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
       backs.push(() => made.forEach(m => store.set(m.id, { state: 'dropped' })));
       if (it) { const b = store.set(it.id, { state: 'done', split: true, doneAt: today }); if (b) backs.push(() => store.set(it.id, b)); }
     }
@@ -483,13 +520,12 @@ async function askClaude() {
 }
 // Tasks whose event was deleted in the calendar. Nothing is dropped without asking.
 const lost = () => all().filter(x => live(x) && x.nocal && x.gone).slice(0, 3).map(it => el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, 'You deleted this one in your calendar.'), el('div', { className: 'acts' }, act('Delete the task', () => change(it.id, { state: 'dropped', gone: '' }, `Deleted ${label(it)}`, 'dropped')), act('Keep it', () => change(it.id, { gone: '' }, 'Kept, without a reminder')))));
-// One task at a time that keeps being put off.
+// One repeat at a time that keeps being missed.
 function stuck() {
-  const out = [], it = all().filter(inWeek).find(x => (x.carried || 0) >= 3 && x.asked !== x.carried && !x.repeat) || all().filter(inWeek).find(x => x.repeat && (x.missed || 0) >= C.patience(x));
-  if (it) out.push(el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, it.repeat ? `Missed ${it.missed} times in a row. If you leave it, it pauses by itself.` : `Carried over for ${it.carried} weeks.`), el('div', { className: 'acts' }, it.repeat ? [
-    act('Keep it', () => change(it.id, { missed: 0 }, 'Kept')), act('Less often', () => change(it.id, { repeat: { daily: 'weekly', weekly: 'monthly' }[it.repeat] || 'yearly', missed: 0 }, 'Now less often'))] : [
-    act('Smaller first step', () => { change(it.id, { asked: it.carried }); edit(it.id, true); }), act('Keep it', () => change(it.id, { asked: it.carried }, 'Kept'))],
-    act('Later', () => change(it.id, { later: true, week: '', carried: 0, missed: 0 }, 'Back in Plan', 'to_later')), act('Delete', () => drop(it)))));
+  const out = [], it = all().filter(inWeek).find(x => x.repeat && (x.missed || 0) >= C.patience(x));
+  if (it) out.push(el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, `Missed ${it.missed} times in a row. If you leave it, it pauses by itself.`), el('div', { className: 'acts' },
+    act('Keep it', () => change(it.id, { missed: 0 }, 'Kept')), act('Less often', () => change(it.id, { repeat: { daily: 'weekly', weekly: 'monthly' }[it.repeat] || 'yearly', missed: 0 }, 'Now less often')),
+    act('Someday', () => change(it.id, { later: true, must: false, pri: '', week: '', carried: 0, missed: 0 }, `Someday: ${label(it)}`, 'step_someday')), act('Delete', () => drop(it)))));
   return out;
 }
 
@@ -525,31 +561,25 @@ function bringIn() {
 // --- planning: every category, to choose what to do this week ---
 function planning() {
   const f = el('input', { id: 'find', type: 'search', placeholder: 'Search, including finished tasks', value: ui.find, ariaLabel: 'Search', oninput: e => { ui.find = e.target.value; body(); } }), box = el('div'), wk = C.monday(today);
-  // The up arrow puts a task into Any day, or takes it out again. A task with a day after this week waits for that day.
-  const choose = (x, on, grouped) => {
-    const w = x.state === 'waiting', ahead = !on && !x.later && x.day, down = !on && x.pri === 'down';
-    const rank = (icn, text, pressed, onclick) => el('button', { className: 'rank', ariaPressed: String(pressed), title: text, ariaLabel: text + ': ' + x.name, onclick }, icon(icn));
-    return row(x, { cls: on ? 'on' : '', sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: w ? checkText(x) || 'follow-up' : on && x.day ? dayText(x.day) : ahead ? niceDate(x.day) : size(x), extra: [
-      !w && !ahead && rank('up', on ? 'Back to Plan' : 'Prioritise', on, () => (on ? toPlan(x) : plan(x, '', { pri: '' }))),
-      !(on && series(x)) && !ahead && rank('down', 'Bury', down, () => (on ? toPlan(x, { pri: 'down' }, 'Buried') : change(x.id, { pri: down ? '' : 'down' }, `${down ? 'Back in the middle' : 'Buried'}: ${label(x)}`, down ? 'pri_off' : 'pri_down')))] });
-  };
+  const choose = (x, grouped) => row(x, { sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : size(x) });
   function body() {
     const q = ui.find.toLowerCase().trim(), top = picked(laid());
     if (q) {
       const hit = all().filter(x => shown(x) && x.state !== 'dropped' && [x.name, x.text, x.project, x.area].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.state === 'done') - (b.state === 'done') || byOrder(a, b));
-      box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x, top.has(x.id))));
+      box.replaceChildren(el('p', { className: 'small' }, `${hit.length} found`), ...hit.slice(0, 80).map(x => x.state === 'done' ? doneRow(x) : choose(x)));
       return;
     }
     const g = el('div', { className: 'areas' }), rank = x => (x.later ? 0 : 2);
     for (const a of areas()) {
       const l = laid().filter(x => x.area === a && shown(x) && x.state === 'open' && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
-      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, up = l.filter(x => top.has(x.id)).sort((p, q) => !!q.must - !!p.must || (p.day || '9').localeCompare(q.day || '9') || byOrder(p, q)), n = up.length, rest = l.filter(x => !top.has(x.id)), down = rest.filter(x => x.pri === 'down'), mid = rest.filter(x => x.pri !== 'down');
+      const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, up = l.filter(x => top.has(x.id)).sort((p, q) => !!q.must - !!p.must || (p.day || '9').localeCompare(q.day || '9') || byOrder(p, q)), n = up.length, must = up.filter(isMust), rest = l.filter(x => !top.has(x.id)), on = s => rest.filter(x => x.later && stepOf(x) === s), low = on('buried'), mid = on('someday'), ahead = rest.filter(x => !x.later).sort((p, q) => p.day.localeCompare(q.day));
       // Two or more tasks of one project, such as an album, stand together under its name.
       const groups = new Map(); for (const x of mid) if (x.project) groups.set(x.project, [...(groups.get(x.project) || []), x]); for (const [p, xs] of groups) if (xs.length < 2) groups.delete(p);
       g.append(el('div', { className: 'area', style: tint(a) }, el('h2', {}, el('button', { className: 'toggle', 'data-key': key, ariaExpanded: String(isOpen), onclick: () => { ui.open[key] = !isOpen; body(); box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); } }, emo({ area: a }) + ' ' + a, el('span', { className: 'n' }, n ? `${n} of ${l.length} this week` : String(l.length))), plusHere('area:' + a, a, { area: a })), quickRow('area:' + a),
-        isOpen && up.length > 0 && el('div', { className: 'first' }, el('h3', {}, 'Prioritised'), up.map(x => choose(x, true))), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
-        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, false, true)))),
-        isOpen && down.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, down, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
+        isOpen && up.length > 0 && el('div', { className: 'first' }, must.length > 0 && [el('h3', {}, '🔥 Must'), must.map(x => choose(x))].flat(), up.length > must.length && [el('h3', {}, 'This week'), up.filter(x => !isMust(x)).map(x => choose(x))].flat()),
+        isOpen && ahead.length > 0 && el('div', { className: 'project' }, el('h3', {}, 'On a later day'), foldList('c:' + a, ahead, 3, x => choose(x))), isOpen && mid.length > 0 && el('h3', { className: 'by' }, 'Someday'), isOpen && foldList('a:' + a, mid.filter(x => !groups.has(x.project)), 8, x => choose(x)),
+        isOpen && [...groups].map(([p, xs]) => el('div', { className: 'project' }, el('h3', {}, p, el('span', { className: 'n' }, ` ${xs.length}`), plusHere('p:' + a + ':' + p, p, { area: a, project: p })), quickRow('p:' + a + ':' + p), foldList('p:' + a + ':' + p, xs, 3, x => choose(x, true)))),
+        isOpen && low.length > 0 && el('div', { className: 'buried' }, el('h3', {}, 'Buried'), foldList('b:' + a, low, 3, x => choose(x))), isOpen && a !== 'Work' && el('button', { className: 'fold rename', onclick: () => rename(a) }, 'Rename category')));
     }
     const olds = lookBack();
     box.replaceChildren(...stuck(), g, olds.length ? el('div', { className: 'card' }, el('h2', {}, 'Still want these?'), olds.map(x => el('div', { className: 'line' }, el('span', {}, label(x)), el('div', { className: 'pair' },
@@ -589,22 +619,22 @@ function edit(id, split) {
   if (!kinds.some(([v]) => v === was)) kinds.push([was, repeats(it)]);
   const rep = el('select', { id: 'e-rep' }, kinds.map(([v, t]) => el('option', { value: v, selected: v === was }, t)));
   let sz = it.size || 30; const szl = el('span', { id: 'e-size' }, C.SIZE_LABEL[sz]), step = n => { sz = C.SIZES[Math.max(0, Math.min(C.SIZES.length - 1, C.SIZES.indexOf(sz) + n))]; szl.textContent = C.SIZE_LABEL[sz]; };
-  const wk = C.monday(today), one = series(it); let waiting = it.state === 'waiting', must = !!it.must, later = !!it.later && !waiting;
-  // Must, In Plan and Follow-up are switches: nothing is saved before Save.
+  const wk = C.monday(today), one = series(it); let waiting = it.state === 'waiting', step4 = stepOf(it), moved = false;
+  // The four steps and Follow-up only show what is chosen: nothing is saved before Save.
   const flip = (text, on, fn) => el('button', { type: 'button', className: 'act', ariaPressed: String(on), onclick: fn }, text), dayLabel = el('label', { htmlFor: 'e-day' }), timeBox = el('div', {}, el('label', { htmlFor: 'e-time' }, 'Time'), time);
-  const bMust = flip('Must', must, () => { must = !must; draw(); }), bPlan = flip('In Plan', later, () => { later = !later; if (later) { if (waiting) waiting = false; day.value = time.value = ''; } draw(); });
-  const bWait = flip('Follow-up', waiting, () => { waiting = !waiting; if (waiting) later = false; day.value = waiting ? C.addDays(today, 7) : ''; draw(); });
-  const draw = () => { bMust.ariaPressed = String(must); bPlan.ariaPressed = String(later); bWait.ariaPressed = String(waiting); dayLabel.textContent = waiting ? 'Check back' : 'Day'; timeBox.hidden = waiting; };
-  day.oninput = time.oninput = () => { if (day.value || time.value) { later = false; draw(); } }; draw();
+  const isLow = () => STEPS.indexOf(step4) < 2, steps = el('div');
+  const bWait = flip('Follow-up', waiting, () => { waiting = !waiting; if (waiting && isLow()) step4 = 'week'; day.value = waiting ? C.addDays(today, 7) : ''; draw(); });
+  const draw = () => { steps.replaceChildren(ladder(it, waiting || (!moved && isAhead(it) && step4 === 'week') ? '' : step4, s => { if (waiting) day.value = ''; waiting = false; step4 = s; moved = true; if (isLow() || (s === 'week' && isAhead(it) && day.value === it.day)) day.value = time.value = ''; draw(); })); bWait.ariaPressed = String(waiting); dayLabel.textContent = waiting ? 'Check back' : 'Day'; timeBox.hidden = waiting; };
+  day.oninput = time.oninput = () => { if ((day.value || time.value) && !waiting && isLow()) { step4 = 'week'; draw(); } }; draw();
   const commit = dlg.commit = () => {
-    const [repeat, every] = rep.value.split(':'), p = { name: name.value.trim() || it.name, size: sz, project: proj.value.trim().toLowerCase(), repeat, must };
+    const [repeat, every] = rep.value.split(':'), p = { name: name.value.trim() || it.name, size: sz, project: proj.value.trim().toLowerCase(), repeat, must: step4 === 'must' };
     if (+(every || 1) !== (it.every || 1)) p.every = +(every || 1);
     const a = area.value === '+' ? fresh.value.trim() || it.area : area.value; if (a !== it.area) { p.area = a; if (a !== 'Work') p.tag = ''; }
     const at = waiting ? '' : time.value, on = waiting ? '' : day.value || (at ? dayFor(at) : '');
-    if (waiting) { p.state = 'waiting'; p.check = day.value || C.addDays(today, 7); if (it.state !== 'waiting') Object.assign(p, { day: '', time: '', later: false, fresh: false }); }
+    if (waiting) { p.state = 'waiting'; p.check = day.value || C.addDays(today, 7); if (it.state !== 'waiting') Object.assign(p, asFollow(p.check)); }
     else {
       p.day = on; p.time = at; if (it.state === 'waiting') Object.assign(p, { state: 'open', check: '', week: wk });
-      if (later !== !!it.later) Object.assign(p, later ? { later: true, week: '', fresh: false, carried: 0 } : { later: false, week: C.monday(on || today), fresh: false }); else if (on) p.fresh = false;
+      if (isLow()) { if (waiting !== (it.state === 'waiting') || step4 !== stepOf(it)) Object.assign(p, down(it, step4 === 'buried' ? 'down' : '')); } else { if (it.later || moved || on) p.fresh = false; if (it.later) Object.assign(p, { later: false, pri: '', week: C.monday(on || today) }); if (it.later || (on !== it.day && on > today)) Object.assign(p, { from: '', carried: 0 }); }
     }
     if (p.size !== it.size) store.count('fixed_size'); if (p.area) store.count('fixed_area'); if (p.name !== it.name) store.count('fixed_name');
     if (p.name !== it.name) p.hint = '';
@@ -621,9 +651,9 @@ function edit(id, split) {
       el('div', {}, el('label', { htmlFor: 'e-proj' }, 'Project'), proj), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep)),
     split && [el('label', { htmlFor: 'e-first' }, 'Smaller first step'), first, el('div', { className: 'acts' }, act('Start with this', () => {
       const t = first.value.trim(); if (!t) return first.focus(); dlg.commit = null; dlg.close();
-      const o = parseOne(t), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || !!it.must, week: wk, src: 'typed' }), b = store.set(id, { later: true, week: '', carried: 0, project: it.project || it.name.toLowerCase() });
-      store.count('split'); toast('The rest is in Plan', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
-    el('div', { className: 'acts', role: 'group', ariaLabel: 'State' }, bMust, !one && [bPlan, bWait]),
+      const o = parseOne(t), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || isMust(it), later: false, week: wk, src: 'typed' }), b = store.set(id, { ...down(it), project: it.project || it.name.toLowerCase() });
+      store.count('split'); toast('The rest is in Someday', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
+    steps, !one && el('div', { className: 'acts' }, bWait),
     el('div', { className: 'acts end' }, one && act('Skip once', () => { dlg.commit = null; commit(); dlg.close(); skip(store.items.get(id)); }), !split && it.state !== 'waiting' && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', () => { dlg.commit = null; dlg.close(); remove(store.items.get(id)); }, 'bad'),
       el('span', { className: 'gap' }), act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   if (split) first.focus(); else dlg.querySelector('.main')?.focus();
@@ -647,8 +677,8 @@ function more() {
 // It empties the week, so it asks first.
 function freshStart() {
   const l = all().filter(x => inWeek(x) && !x.meeting && !x.repeat);
-  show(el('h2', {}, l.length ? `Move ${l.length} ${l.length === 1 ? 'task' : 'tasks'} to Plan?` : 'Nothing to move'), el('p', { className: 'small' }, l.length ? 'This empties your week, and clears their days, times and musts. Meetings and repeats stay.' : 'Your week has only meetings and repeats.'), el('div', { className: 'acts end' }, act(l.length ? 'Cancel' : 'Close', () => dlg.close()), l.length > 0 && act('Move them', () => {
-    dlg.close(); const b = l.map(x => [x.id, store.set(x.id, { later: true, week: '', must: false, day: '', time: '', carried: 0 })]); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render();
+  show(el('h2', {}, l.length ? `Move ${l.length} ${l.length === 1 ? 'task' : 'tasks'} to Someday?` : 'Nothing to move'), el('p', { className: 'small' }, l.length ? 'This empties your week, and clears their days, times and musts. Meetings and repeats stay.' : 'Your week has only meetings and repeats.'), el('div', { className: 'acts end' }, act(l.length ? 'Cancel' : 'Close', () => dlg.close()), l.length > 0 && act('Move them', () => {
+    dlg.close(); const b = l.map(x => [x.id, store.set(x.id, down(x))]); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render();
   }, 'main')));
 }
 // --- calendar and Claude ---
@@ -707,7 +737,7 @@ function connectSheet() {
 let drag = null;
 const dropAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-drop]');
 main.addEventListener('pointerdown', e => {
-  const r = e.target.closest('.row[data-id]'); if (!r || ui.screen !== 'week' || e.button || e.target.closest('.tick, .act, .bin, .edit')) return;
+  const r = e.target.closest('.row[data-id]'); if (!r || ui.screen !== 'week' || e.button || e.target.closest('.tick, .act, .bin, .rank, .edit')) return;
   const it = store.items.get(r.dataset.id); if (!it || it.state !== 'open') return;
   drag = { it, r, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse' };
   if (drag.touch) drag.timer = setTimeout(() => lift(), 280);
@@ -724,10 +754,10 @@ function move(x, y) {
 }
 // Where in the list the task would land. Tasks with a time keep their own order.
 function spot(it, z, y) {
-  const d = z.dataset.drop.slice(4), day = z.dataset.drop.startsWith('day:'), l = (day ? onDay(d) : anyDay()).filter(x => x.id !== it.id && !x.time), near = day ? l : among({ ...it, day: '' }, l), rows = [...z.querySelectorAll('.row[data-id]')].filter(r => near.some(x => x.id === r.dataset.id));
+  const d = z.dataset.drop.slice(4), day = z.dataset.drop.startsWith('day:'), l = (day ? onDay(d) : anyDay()).filter(x => x.id !== it.id && !x.time), near = among({ ...it, day: day ? d : '', must: isMust(it) }, l), rows = [...z.querySelectorAll('.row[data-id]')].filter(r => near.some(x => x.id === r.dataset.id));
   if (!rows.length || it.time) return null;
   const box = rows.map(r => r.getBoundingClientRect()), below = box.findIndex(b => y < b.top + b.height / 2), b = below < 0 ? box[box.length - 1] : box[below], i = l.findIndex(x => x.id === rows[below < 0 ? rows.length - 1 : below].dataset.id) + (below < 0 ? 1 : 0);
-  return { order: between(l, i), must: day ? !!it.must : mustAt(it, l, i), left: b.left, width: b.width, y: below < 0 ? b.bottom : b.top };
+  return { order: between(l, i), must: day ? isMust(it) : mustAt({ must: isMust(it) }, l, i), left: b.left, width: b.width, y: below < 0 ? b.bottom : b.top };
 }
 // A sideways swipe finishes a task (right) or deletes it (left).
 function swipe(x) { const d = drag; d.swipe = true; clearTimeout(d.timer); d.dx = x - d.x0; d.r.classList.add('swipe'); d.r.classList.toggle('left', d.dx < 0); d.r.classList.toggle('far', Math.abs(d.dx) > 88); d.r.style.setProperty('--dx', d.dx + 'px'); }
