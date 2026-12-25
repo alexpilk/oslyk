@@ -29,18 +29,28 @@ const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekda
 const niceDate = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const areas = () => { const s = new Set(C.AREAS.slice(0, -1)); all().forEach(i => i.area && s.add(i.area)); s.add('Other'); return [...s]; };
 
+// The opened task keeps the place it was opened in, whatever is set in it, and moves when it is closed.
+function setEdit(id) { if (document.activeElement?.matches('#when, .area-pick')) document.activeElement.blur(); ui.edit = id || null; ui.was = id ? store.items.get(id) || null : null; }
+const laid = () => (ui.was ? all().map(x => (x.id === ui.edit && (x.state === 'open' || x.state === 'waiting') ? ui.was : x)) : all());
+
 // --- the lists of the week screen: what waits to be sorted, each day, and this week without a day ---
 const timed = (a, b) => (a.time || '99').localeCompare(b.time || '99') || byOrder(a, b);
 const inDump = it => live(it) && !!it.fresh && !it.day && !it.later && !it.meeting;
-const dump = () => all().filter(inDump).sort((a, b) => (b.order ?? b.created) - (a.order ?? a.created));
+const dump = (l = all()) => l.filter(inDump).sort((a, b) => (b.order ?? b.created) - (a.order ?? a.created));
 const lateFor = it => (it.day < today && !it.meeting ? today : it.day); // a repeat that slipped shows under today
-const onDay = d => all().filter(x => (live(x) && !x.later && x.day && lateFor(x) === d && (x.day >= today || !x.meeting)) || (x.state === 'waiting' && shown(x) && x.check && (x.check < today ? today : x.check) === d)).sort(timed);
-const anyDay = () => all().filter(x => inWeek(x) && !inDump(x) && (!x.day || x.day > C.addDays(C.monday(today), 6))).sort((a, b) => !!b.must - !!a.must || byOrder(a, b));
+const onDay = (d, l = all()) => l.filter(x => (live(x) && !x.later && x.day && lateFor(x) === d && (x.day >= today || !x.meeting)) || (x.state === 'waiting' && shown(x) && x.check && (x.check < today ? today : x.check) === d)).sort(timed);
+const anyDay = (l = all()) => l.filter(x => inWeek(x) && !inDump(x) && (!x.day || x.day > C.addDays(C.monday(today), 6))).sort((a, b) => !!b.must - !!a.must || byOrder(a, b));
 const doneOn = d => all().filter(x => x.state === 'done' && x.doneAt === d && !x.split && shown(x)).sort(byOrder);
 // Meetings from the calendars chosen in ••• › Calendar. One that was also typed in shows up once.
 const eventOf = e => ({ ...e, ev: true, tag: C.TAGS[e.as] ? e.as : '', area: C.TAGS[e.as] ? 'Work' : e.as });
 const eventsOn = d => (d < today ? [] : store.events.filter(e => e.day === d && !store.setting('hide ' + e.key)).map(eventOf).filter(e => shown(e) && !all().some(x => x.meeting && x.state === 'open' && x.day === d && x.time === e.time && (x.tag ? x.tag === e.tag : C.same(x.name) === C.same(e.name)))));
 const REPEAT = { daily: 'every day', weekly: 'every week', monthly: 'every month', yearly: 'every year' };
+const UNIT = { daily: 'days', weekly: 'weeks', monthly: 'months', yearly: 'years' };
+const repeats = x => (x.every > 1 && UNIT[x.repeat] ? `every ${x.every} ${UNIT[x.repeat]}` : REPEAT[x.repeat] || '');
+const clock = () => new Date().toTimeString().slice(0, 5);
+const parseOne = t => { const { days, ...o } = C.parse(String(t), today, model, clock()); return o; };
+const dayFor = time => (time < clock() ? C.addDays(today, 1) : today); // a time without a day: today, or tomorrow once it has passed
+const dayText = d => (d === today ? 'Today' : `${dayName(d)}${d > C.addDays(today, 6) || d < today ? ' ' + niceDate(d) : ''}`);
 const daysFrom = (d, n) => Array.from({ length: n }, (_, i) => C.addDays(d, i));
 
 // --- changes, always with an undo ---
@@ -59,7 +69,8 @@ function change(id, patch, text, name) {
 }
 // Sorting goes on by itself: once a task leaves the dump, the one below it opens. A second tap right after is not meant for that one.
 let movedOn = 0;
-function nextUp(it) { const l = inDump(it) ? dump() : [], n = l[l.findIndex(x => x.id === it.id) + 1]; ui.edit = n ? n.id : null; if (n) movedOn = performance.now(); }
+function nextOf(it) { const l = dump(laid()); const i = l.findIndex(x => x.id === it.id); return i < 0 ? null : l[i + 1]; }
+function nextUp(it) { const n = nextOf(it); setEdit(n?.id); if (n) { movedOn = performance.now(); ui.scroll = true; } }
 document.addEventListener('click', e => { if (performance.now() - movedOn < 300 && e.target.closest('.edit')) stop(e); }, true);
 // One time of a repeat, taken out of the series as a task of its own. The series goes on to its next date.
 function takeOne(it, extra) {
@@ -93,25 +104,25 @@ function restore(it) {
 }
 // Give a task a day, or '' for some time this week. A task from the dump brings up the next one, so the dump can be sorted in one go.
 function plan(it, day, extra = {}) {
-  if (ui.edit === it.id) nextUp(it); else ui.edit = null;
   const to = day ? onDay(day) : anyDay();
   if (series(it)) {
+    setEdit(); // one time of it leaves the series, so there is nothing left to set here
     if (day === lateFor(it)) return change(it.id, extra) ?? render();
     const all = () => { back(); change(it.id, { day: day || it.day, missed: 0, ...('time' in extra ? { time: extra.time } : {}) }, `Moved all: ${label(it)}`, 'to_day'); };
     const { back } = takeOne(it, { day, time: day ? it.time : '', must: !!it.must, meeting: !!it.meeting && !!day, week: C.monday(day || today), src: 'once', ...extra }); store.count(day ? 'to_day' : 'to_week');
     toast(`Moved once: ${label(it)}`, back, day && ['Move all', all]); return render();
   }
-  change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${day === today ? 'Today' : dayName(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
+  change(it.id, { day, time: day ? it.time : '', later: false, fresh: false, state: 'open', check: '', week: C.monday(day || today), order: between(to.filter(x => x.id !== it.id), Infinity), ...extra }, day ? `${dayText(day)}: ${label(it)}` : `This week: ${label(it)}`, day ? 'to_day' : 'to_week');
 }
-function file(it, area) {
-  nextUp(it); if (series(it)) return skip(it);
-  change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '', later: true, week: '', day: '', time: '', fresh: false }, `${label(it)} is in ${area}`, 'filed');
+function toPlan(it) {
+  if (series(it)) { setEdit(); return skip(it); }
+  change(it.id, { later: true, week: '', day: '', time: '', fresh: false }, `Moved to Plan: ${label(it)}`, 'filed');
 }
 
 // --- adding ---
 let typing = 0;
 function addText(raw) {
-  const list = C.parseNote(raw, today, model); if (!list.length) return;
+  const list = C.parseNote(raw, today, model, clock()); if (!list.length) return;
   const known = new Map(all().filter(i => i.state === 'open' || i.state === 'waiting').map(i => [C.same((i.tag || '') + ' ' + i.name), i]));
   const made = [], moved = [], already = [], wk = C.monday(today);
   for (const o of list) {
@@ -128,20 +139,24 @@ function addText(raw) {
   opened = 0; typing = 0;
   const parts = [made.length && (made.length > 1 ? `Added ${made.length} tasks` : inWeek(made[0]) ? `Added ${label(made[0])}` : !shown(made[0]) ? 'Added to Work, which is hidden' : `Added to ${made[0].state === 'waiting' ? 'Check back' : made[0].later ? 'Plan' : `${dayName(made[0].day)} ${niceDate(made[0].day)}`}`), moved.length && `${moved.length} already there, updated`, already.length && `${already.length} already on your list`].filter(Boolean);
   const ids = [...made, ...already].map(i => i.id).concat(moved.map(([id]) => id)), hid = ids.map(id => store.items.get(id)).find(x => x.later && shown(x));
-  toast(parts.join(', '), made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null, hid && ui.screen !== 'all' && ['Show', () => reveal([hid.id], 'all')]);
-  reveal(ids, ids.some(id => !store.items.get(id).later) ? 'week' : ui.screen);
+  const away = ui.screen !== 'week' && ids.some(id => !store.items.get(id).later);
+  const text = parts.join(', '), back = made.length || moved.length ? () => { made.forEach(i => store.set(i.id, { state: 'dropped' })); moved.forEach(([id, b]) => store.set(id, b)); } : null;
+  const show = (l, screen) => ['Show', () => { reveal(l, screen); if (back) toast(text, back); }]; // Undo stays within reach
+  toast(text, back, away ? show(ids, 'week') : hid && ui.screen !== 'all' && show([hid.id], 'all'));
+  if (away) render(); else reveal(ids, ui.screen); // adding never leaves the screen you are on
 }
 function guess() {
   const v = input.value; input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + 4, innerHeight * .4) + 'px';
   matches(v);
-  if (!v.trim()) { $('guess').textContent = ''; return; }
+  const show = t => { $('guess').textContent = t; document.body.style.setProperty('--add', $('add').offsetHeight + 'px'); }; // the page starts below the box, however tall it gets
+  if (!v.trim()) return show('');
   if (!typing) typing = performance.now();
-  const list = C.parseNote(v, today, model);
-  if (list.length !== 1) { $('guess').textContent = `${list.length} tasks`; return; }
-  const o = list[0];
-  $('guess').textContent = [emo(o) + ' ' + o.area, o.project && 'project ' + o.project, o.must && 'must',
-    o.state === 'waiting' ? 'check back ' + niceDate(o.check) : o.later ? 'later' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
-    o.repeat, !o.meeting && size(o)].filter(Boolean).join(' · ');
+  const list = C.parseNote(v, today, model, clock()), o = list[0];
+  if (!o || list.some(x => x.text !== o.text)) return show(`${list.length} tasks`);
+  const typed = v.trim().replace(C.codeStart(), ''), many = list.length > 1; // one line on several weekdays
+  show([o.name !== typed && `“${o.name}”`, emo(o) + ' ' + o.area, o.project && 'project ' + o.project, o.must && 'must',
+    many ? `every ${list.map(x => dayName(x.day)).join(', ')} ${o.time}`.trim() : o.state === 'waiting' ? 'check back ' + niceDate(o.check) : o.later ? 'in Plan' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
+    !many && (o.every > 1 ? repeats(o) : o.repeat), !o.meeting && size(o)].filter(Boolean).join(' · '));
 }
 // The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
 // Text left over from last time comes back selected, so typing replaces it.
@@ -159,7 +174,7 @@ function submit() { const v = input.value; if (!v.trim()) return; input.value = 
 // Brings tasks into view on the screen where they are, and lights them up for a moment.
 let litT;
 function reveal(ids, screen) {
-  const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); ui.edit = null; ui.screen = screen;
+  const l = ids.map(id => store.items.get(id)), from = C.addDays(C.monday(today), 7); ui.lit = new Set(ids); saveName(); setEdit(); ui.screen = screen;
   if (screen === 'week' && l.some(x => x.day >= from && x.day < C.addDays(from, 7))) ui.open.next = true;
   if (screen === 'all') for (const x of l) ui.open['p:' + x.area + ':' + x.project] = ui.open['area:' + x.area] = ui.open['a:' + x.area] = ui.open['b:' + x.area] = true;
   render(); clearTimeout(litT); litT = setTimeout(() => { ui.lit = null; document.querySelectorAll('.lit').forEach(n => n.classList.remove('lit')); }, 2500);
@@ -190,19 +205,23 @@ const at = x => x.order ?? x.created;
 const between = (l, i) => (!l.length ? Date.now() : i <= 0 ? at(l[0]) - 1000 : i >= l.length ? at(l[l.length - 1]) + 1000 : (at(l[i - 1]) + at(l[i])) / 2);
 // Musts come first among the tasks without a day, so a place between two musts makes a must.
 const mustAt = (it, l, i) => (l[i]?.must ? true : l[i - 1] && !l[i - 1].must ? false : !!it.must);
+// When all of Any day is shown, it stands by category, with the musts first. A task then moves among the musts and its own category.
+const grouped = () => !!ui.open.any && anyDay().length > anyMax() + 1;
+const among = (it, l) => (it.day || !grouped() ? l : l.filter(x => x.must || x.area === it.area));
 function bump(it, dir) { // with the keyboard: Alt and an arrow
-  const l = (it.day ? onDay(lateFor(it)) : anyDay()).filter(x => !x.time), i = l.findIndex(x => x.id === it.id), rest = l.filter(x => x.id !== it.id); if (i < 0 || !l[i + dir]) return;
-  change(it.id, { order: between(rest, i + dir), ...(it.day ? {} : { must: mustAt(it, rest, i + dir) }) }, null, dir < 0 ? 'bump_up' : 'bump_down');
+  const all = (it.day ? onDay(lateFor(it)) : anyDay()).filter(x => !x.time), l = among(it, all), to = l[l.findIndex(x => x.id === it.id) + dir], rest = all.filter(x => x.id !== it.id); if (!to || !l.includes(it)) return;
+  const i = rest.indexOf(to) + (dir > 0 ? 1 : 0);
+  change(it.id, { order: between(rest, i), ...(it.day ? {} : { must: mustAt(it, rest, i) }) }, null, dir < 0 ? 'bump_up' : 'bump_down');
   document.querySelector(`.row[data-id="${it.id}"] .name`)?.focus({ preventScroll: true });
 }
 
 // --- rows ---
 const ICON = { bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
-const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else ui.edit = null; setTimeout(() => finish(it), 130); } });
-const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else ui.edit = null; remove(it); } }, icon('bin'));
+const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
+const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
 function row(it, opt = {}) {
-  if (ui.edit === it.id && !opt.fixed) return editor(it);
+  if (ui.edit === it.id) return editor(store.items.get(it.id));
   const meta = opt.meta ?? (it.state === 'waiting' ? 'check back' : it.time || '');
   const r = el('div', { className: 'row' + (it.must ? ' must' : '') + (opt.cls ? ' ' + opt.cls : '') + (ui.lit?.has(it.id) ? ' lit' : ''), style: tint(it.area) }, tick(it, () => r),
     el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it, opt.sub)), el('span', { className: 'meta' }, meta), opt.extra, bin(it));
@@ -211,30 +230,57 @@ function row(it, opt = {}) {
 // A meeting from the calendar has nothing to tick. Tapping it shows how long it takes, and lets you hide it.
 function eventRow(e) {
   const gone = e.day === today && e.time && (e.end || e.time) <= clock(), on = ui.event === e.id;
-  return el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) }, el('button', { className: 'name', ariaExpanded: String(on), onclick: () => { saveName(); ui.edit = null; ui.event = on ? null : e.id; render(); } }, named(e, on && (e.time ? `${e.time}–${e.end}, from your calendar` : 'All day, from your calendar'))),
+  return el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) }, el('button', { className: 'name', ariaExpanded: String(on), onclick: () => { saveName(); setEdit(); ui.event = on ? null : e.id; render(); } }, named(e, on && (e.time ? `${e.time}–${e.end}, from your calendar` : 'All day, from your calendar'))),
     on ? act('Hide', () => { ui.event = null; store.setSetting('hide ' + e.key, e.name); toast(`Hidden every time: ${e.name}`, () => store.setSetting('hide ' + e.key, '')); render(); }) : el('span', { className: 'meta' }, e.time));
 }
 // A finished task: its box is ticked, and unticking it opens the task again.
-const doneRow = (it, meta = '') => el('div', { className: 'row done' }, el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => reopen(it) }), el('span', { className: 'name' }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
+const doneRow = (it, meta = '') => {
+  if (ui.edit === it.id) return doneEditor(it);
+  return el('div', { className: 'row done' }, untick(it), el('button', { className: 'name', onclick: () => open(it.id) }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
+};
+const untick = it => el('button', { className: 'tick', title: 'Not done after all', ariaLabel: 'Reopen ' + it.name, onclick: () => { saveName(); setEdit(); reopen(store.items.get(it.id)); } });
 
 // A tapped task opens where it stands: rename it, give it a day, file it, finish it or delete it.
-function open(id) { saveName(); ui.edit = id; render(); if (matchMedia('(hover:hover)').matches) { const i = $('name'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); } }
-function close() { saveName(); ui.edit = null; render(); }
+function open(id) { saveName(); setEdit(id); ui.scroll = true; render(); if (matchMedia('(hover:hover)').matches) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(i.value.length, i.value.length); } }
+function close() { saveName(); setEdit(); render(); }
 function saveName() {
-  const i = $('name'), it = i && store.items.get(i.dataset.id), v = i?.value.trim(); if (!it) return; if (!v) i.value = it.name; if (!v || v === it.name) return;
+  const i = $('name'), it = i && store.items.get(i.dataset.id), v = i?.value.trim(); if (!it) return; saveTime(); if (!v) i.value = it.name; if (!v || v === it.name) return;
   const b = store.set(it.id, { name: v, hint: '' }); if (b) { store.count('fixed_name'); toast('Renamed', () => store.set(it.id, b)); }
 }
+function saveTime() {
+  const i = $('when'), it = i && store.items.get(i.dataset.id), v = i?.value; if (!it || v === (it.time || '')) return;
+  const day = v && !it.day ? dayFor(v) : it.day, b = store.set(it.id, { time: v, ...(day !== it.day ? { day, later: false, fresh: false, week: C.monday(day) } : {}) });
+  if (b) { store.count('fixed_time'); toast(v ? `${dayText(day)} ${v}: ${label(it)}` : `No time: ${label(it)}`, () => store.set(it.id, b)); }
+}
 const tune = (it, n, now) => { const i = C.SIZES.indexOf(it.size), to = C.SIZES[(i < 0 ? 2 : i) + n]; return el('button', { type: 'button', ariaLabel: n < 0 ? 'Shorter' : 'Longer', disabled: !to, onclick: () => change(now().id, { size: to }, null, 'fixed_size') }, n < 0 ? '−' : '+'); };
+const nameLine = (it, box) => el('div', { className: 'line' }, box, el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it));
+const areaPick = (it, now) => el('select', { className: 'area-pick', ariaLabel: 'Category', onchange: e => { const a = e.target.value; e.target.blur(); setArea(now(), a); } }, areas().map(a => el('option', { value: a, selected: a === it.area }, emo({ area: a }) + ' ' + a)));
+const setArea = (it, area) => change(it.id, { area, tag: area === 'Work' ? it.tag || '' : '' }, null, 'fixed_area') ?? render();
+// Everything in here only sets something. The task stays open until Done, or a tap outside it.
 function editor(it) {
-  const now = () => { saveName(); return store.items.get(it.id); }, inD = inDump(it), pick = (d, ...k) => el('button', { className: 'day-pick', ariaPressed: String(it.day === d), onclick: () => plan(now(), d) }, ...k);
-  const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) },
-    el('div', { className: 'line' }, tick(it, () => r), el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('input', { id: 'name', value: it.name, 'data-id': it.id, ariaLabel: 'Name', enterKeyHint: 'done', autocomplete: 'off', onkeydown: e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); close(); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = it.name; close(); } }, onblur: saveName }), bin(it)),
-    !inD && el('div', { className: 'small about' }, el('span', {}, [it.area, it.project, it.time, REPEAT[it.repeat]].filter(Boolean).join(' · ')), el('span', { className: 'tune' }, tune(it, -1, now), el('b', {}, C.SIZE_LABEL[it.size] || C.SIZE_LABEL[30]), tune(it, 1, now))),
-    el('div', { className: 'pick-days', role: 'group', ariaLabel: 'Day' }, daysFrom(today, 7).map(d => pick(d, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
-    el('div', { className: 'picks' }, el('button', { className: 'act', ariaPressed: String(!inD && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
-      el('button', { className: 'act', ariaPressed: String(!!it.must), onclick: () => { const x = now(); change(x.id, { must: !x.must }, x.must ? 'Not a must' : 'Must', 'must'); } }, 'Must'),
-      !inD && !it.later && act('Not this week', () => { const x = now(); file(x, x.area); }), act('More…', () => { now(); ui.edit = null; render(); edit(it.id); })),
-    inD && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), style: tint(a), onclick: () => file(now(), a) }, emo({ area: a }) + ' ' + a))));
+  const now = () => { saveName(); if (document.activeElement?.closest('.edit') && document.activeElement.id !== 'name') document.activeElement.blur(); return store.items.get(it.id); };
+  const waiting = it.state === 'waiting', sorting = !!ui.was && inDump(ui.was), next = sorting && nextOf(it), day = waiting ? it.check : it.day;
+  const setDay = d => { const x = now(); if (waiting) change(x.id, { check: d }, `Check back ${dayText(d)}: ${label(x)}`, 'to_day'); else plan(x, d); };
+  const r = el('div', { className: 'row edit' + (it.must ? ' must' : ''), style: tint(it.area) }, nameLine(it, tick(it, () => r)),
+    waiting && el('p', { className: 'small about' }, 'Waiting. Check back on:'),
+    el('div', { className: 'pick-days', role: 'group', ariaLabel: waiting ? 'Check back' : 'Day' }, daysFrom(today, 7).map(d => el('button', { className: 'day-pick', ariaPressed: String(day === d), onclick: () => setDay(d) }, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))))),
+    el('div', { className: 'picks' },
+      waiting ? act('No longer waiting', () => { const x = now(); change(x.id, { state: 'open', check: '', later: false, week: C.monday(today) }, `This week: ${label(x)}`); }) : [
+        el('button', { className: 'act', ariaPressed: String(!it.fresh && !it.later && !it.day), onclick: () => plan(now(), '') }, 'Any day'),
+        series(it) ? act('Skip once', () => toPlan(now())) : el('button', { className: 'act', ariaPressed: String(!!it.later), title: 'Not this week', onclick: () => toPlan(now()) }, 'In Plan'),
+        el('button', { className: 'act', ariaPressed: String(!!it.must), onclick: () => { const x = now(); change(x.id, { must: !x.must }, null, 'must'); } }, 'Must')]),
+    el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
+      el('span', { className: 'tune' }, tune(it, -1, now), el('b', {}, C.SIZE_LABEL[it.size] || C.SIZE_LABEL[30]), tune(it, 1, now)), !sorting && areaPick(it, now)),
+    sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a))),
+    el('div', { className: 'picks foot' }, el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), it.project, repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
+      act(next ? 'Next' : 'Done', () => { const x = now(); if (next) { nextUp(x); render(); } else close(); }, 'main')));
+  r.dataset.id = it.id; return r;
+}
+// A finished task can still be renamed, moved to another category or opened again.
+function doneEditor(it) {
+  const now = () => { saveName(); return store.items.get(it.id); };
+  const r = el('div', { className: 'row edit done', style: tint(it.area) }, nameLine(it, untick(it)), el('div', { className: 'picks set' }, areaPick(it, now), it.doneAt && el('span', { className: 'small' }, `Done ${dayName(it.doneAt)} ${niceDate(it.doneAt)}`)),
+    el('div', { className: 'picks foot' }, act('Open again', () => { const x = now(); setEdit(); reopen(x); }), act('Done', close, 'main')));
   r.dataset.id = it.id; return r;
 }
 document.addEventListener('click', e => { if (ui.edit && $('name') && !dlg.open && !e.composedPath().some(n => n.classList?.contains('edit') || n.id === 'add' || n.id === 'toast' || n.classList?.contains('name'))) close(); });
@@ -246,25 +292,32 @@ function foldList(key, items, max, make) {
 }
 
 // --- the week ---
+const anyMax = () => Math.max(innerWidth >= 1000 ? 6 : 5, Math.min(12, anyDay().filter(x => x.must).length));
+function byArea(l, make) {
+  const groups = areas().map(a => [a, l.filter(x => !x.must && x.area === a)]).filter(([, xs]) => xs.length);
+  return [...l.filter(x => x.must).map(make), ...groups.flatMap(([a, xs]) => [el('h3', { className: 'by' }, a, el('span', { className: 'n' }, ` ${xs.length}`)), ...xs.map(make)]), el('button', { className: 'fold', onclick: () => { ui.open.any = false; render(); } }, 'Show less')];
+}
 function week() {
-  const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(), now = el('div', { className: 'now' });
+  const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(laid()), now = el('div', { className: 'now' });
   now.append(...start(), el('section', { className: 'dump' }, el('h2', {}, waiting.length ? 'To sort' : 'Nothing to sort', waiting.length > 0 && el('span', { className: 'n' }, String(waiting.length)),
-    waiting.length > 1 && el('button', { className: 'fold', title: 'Put each one in the category it was given', onclick: () => { ui.edit = null; const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`${b.length} tasks are in Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'File all')),
+    waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, { fresh: false, later: true, week: '' })]); store.count('fresh_cleared'); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Plan')),
     foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
-  const any = anyDay(), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length))), el('div', { className: 'tasks' }, foldList('any', any, Math.max(wide ? 6 : 5, Math.min(12, any.filter(x => x.must).length)), x => row(x, { meta: x.day ? niceDate(x.day) : '' })), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
+  const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length))), el('div', { className: 'tasks' }, grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Pick tasks for this week in Plan.'))); s.dataset.drop = 'any';
   if (wide) now.append(s, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
   const day = d => {
-    const l = onDay(d), done = doneOn(d), past = d < today;
+    const l = onDay(d, laid()), done = doneOn(d), past = d < today;
     const list = el('div', { className: 'tasks' }, [...l, ...eventsOn(d)].sort(timed).map(x => x.ev ? eventRow(x) : row(x, { cls: x.meeting && d === today && x.time < clock() ? 'gone' : '', meta: x.day && x.day < d && x.state === 'open' ? dayName(x.day) : undefined })),
       past || done.length > 8 ? foldList('done:' + d, done, wide ? 4 : 3, x => doneRow(x)) : done.map(x => doneRow(x)));
     const s = el('section', { className: 'day' + (d === today ? ' today' : past ? ' past' : '') + (new Date(d + 'T12:00').getDay() % 6 ? '' : ' weekend') }, el('h2', {}, el('span', {}, d === today ? 'Today' : dayName(d)), el('b', {}, String(+d.slice(8)))), list);
     if (!past) s.dataset.drop = 'day:' + d; return s;
   };
   const next = daysFrom(C.addDays(wk, 7), 7), n = next.reduce((t, d) => t + onDay(d).length + eventsOn(d).length, 0), openNext = ui.open.next;
-  return [now, el('div', { className: 'week' }, !wide && s, daysFrom(wk, 7).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
+  // The days before today take one line, until they are asked for.
+  const before = daysFrom(wk, 7).filter(d => d < today), finished = before.reduce((n, d) => n + doneOn(d).length, 0), openPast = !!ui.open.past;
+  const past = finished > 0 && el('button', { className: 'fold past-days', ariaExpanded: String(openPast), onclick: () => { ui.open.past = !openPast; render(); } }, before.length > 1 ? `${dayName(before[0])} – ${dayName(before.at(-1))}` : dayName(before[0]), el('span', {}, `${finished} done`));
+  return [now, el('div', { className: 'week' }, !wide && s, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
 }
-const clock = () => new Date().toTimeString().slice(0, 5);
 // Three old tasks a week, the same three on every device.
 function lookBack() {
   const wk = C.monday(today), h = s => { let x = 7; for (const c of s + wk) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
@@ -280,7 +333,7 @@ function accept(list) {
     if (it && s.news) { const b = store.set(it.id, { state: 'open', check: '', later: false, week: wk }); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.dup) { const b = store.set(it.id, { state: 'dropped', dupOf: s.dup }); if (b) backs.push(() => store.set(it.id, b)); }
     if (s.add) {
-      const made = s.add.map((t, i) => { const o = C.parse(String(t), today, model); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !!o.must || (!i && !!it?.must), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
+      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, project: it ? it.project || it.name.toLowerCase().slice(0, 30) : o.project, must: !!o.must || (!i && !!it?.must), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
       backs.push(() => made.forEach(m => store.set(m.id, { state: 'dropped' })));
       if (it) { const b = store.set(it.id, { state: 'done', split: true, doneAt: today }); if (b) backs.push(() => store.set(it.id, b)); }
     }
@@ -360,7 +413,7 @@ function planning() {
     const on = !x.later && (inWeek(x) || x.day), w = x.state === 'waiting';
     const rank = (to, icn, text) => el('button', { className: 'rank', ariaPressed: String(x.pri === to), title: text, ariaLabel: text + ': ' + x.name, onclick: () => { const was = x.pri === to; change(x.id, { pri: was ? '' : to }, was ? `Back in the middle: ${label(x)}` : `${to === 'up' ? 'Prioritised' : 'Buried'}: ${label(x)}`, 'pri_' + (was ? 'off' : to)); } }, icon(icn));
     return row(x, { cls: on ? 'on' : '', sub: [!grouped && x.project, x.paused && x.later && 'paused'].filter(Boolean).join(' · '), meta: w ? (x.check ? 'check ' + niceDate(x.check) : 'waiting') : size(x), extra: [rank('up', 'up', 'Prioritise'), rank('down', 'down', 'Bury'),
-      !w && el('button', { className: 'pickme', ariaPressed: String(!!on), title: on ? 'Take out of this week' : 'Do it this week', ariaLabel: (on ? 'Take out of this week: ' : 'Do it this week: ') + x.name, onclick: () => (on ? file(x, x.area) : plan(x, '')) }, on ? (x.day ? (x.day <= C.addDays(wk, 6) ? dayName(x.day) : niceDate(x.day)) : icon('check')) : icon('plus'))] });
+      !w && el('button', { className: 'pickme', ariaPressed: String(!!on), title: on ? 'Move back to Plan' : 'Do it this week', ariaLabel: (on ? 'Move back to Plan: ' : 'Do it this week: ') + x.name, onclick: () => (on ? toPlan(x) : plan(x, '')) }, on ? (x.day ? (x.day <= C.addDays(wk, 6) ? dayName(x.day) : niceDate(x.day)) : icon('check')) : icon('plus'))] });
   };
   function body() {
     const q = ui.find.toLowerCase().trim();
@@ -371,7 +424,7 @@ function planning() {
     }
     const g = el('div', { className: 'areas' }), rank = x => (x.state === 'waiting' ? 1 : x.later ? 0 : 2);
     for (const a of areas()) {
-      const l = all().filter(x => x.area === a && shown(x) && (x.state === 'open' || x.state === 'waiting') && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
+      const l = laid().filter(x => x.area === a && shown(x) && (x.state === 'open' || x.state === 'waiting') && !x.meeting && !inDump(x)).sort((p, q) => rank(p) - rank(q) || byOrder(p, q)); if (!l.length) continue;
       const key = 'area:' + a, isOpen = ui.open[key] ?? innerWidth >= 1000, n = l.filter(x => rank(x) === 2).length, up = l.filter(x => x.pri === 'up'), down = l.filter(x => x.pri === 'down'), mid = l.filter(x => !x.pri);
       // Two or more tasks of one project, such as an album, stand together under its name.
       const groups = new Map(); for (const x of mid) if (x.project) groups.set(x.project, [...(groups.get(x.project) || []), x]); for (const [p, xs] of groups) if (xs.length < 2) groups.delete(p);
@@ -414,36 +467,47 @@ function edit(id, split) {
   const name = el('input', { value: it.name, id: 'e-name' }), day = el('input', { type: 'date', value: it.day || (it.state === 'waiting' ? it.check || '' : ''), id: 'e-day' }), time = el('input', { type: 'time', value: it.time || '', id: 'e-time' });
   const area = el('select', { id: 'e-area' }, areas().map(a => el('option', { value: a, selected: a === it.area }, a)), el('option', { value: '+' }, 'New category…')), fresh = el('input', { placeholder: 'Name of the new category', hidden: true, id: 'e-new' });
   area.onchange = () => { fresh.hidden = area.value !== '+'; if (!fresh.hidden) fresh.focus(); };
-  const proj = el('input', { value: it.project || '', placeholder: 'none', id: 'e-proj' }), rep = el('select', { id: 'e-rep' }, [['', 'never'], ['daily', 'every day'], ['weekly', 'every week'], ['monthly', 'every month'], ['yearly', 'every year']].map(([v, t]) => el('option', { value: v, selected: v === (it.repeat || '') }, t)));
+  const proj = el('input', { value: it.project || '', placeholder: 'none', id: 'e-proj' }), was = it.repeat ? it.repeat + (it.every > 1 ? ':' + it.every : '') : '', kinds = [['', 'never'], ['daily', 'every day'], ['weekly', 'every week'], ['weekly:2', 'every 2 weeks'], ['monthly', 'every month'], ['yearly', 'every year']];
+  if (!kinds.some(([v]) => v === was)) kinds.push([was, repeats(it)]);
+  const rep = el('select', { id: 'e-rep' }, kinds.map(([v, t]) => el('option', { value: v, selected: v === was }, t)));
   let sz = it.size || 30; const szl = el('span', { id: 'e-size' }, C.SIZE_LABEL[sz]), step = n => { sz = C.SIZES[Math.max(0, Math.min(C.SIZES.length - 1, C.SIZES.indexOf(sz) + n))]; szl.textContent = C.SIZE_LABEL[sz]; };
-  const wk = C.monday(today), waiting = it.state === 'waiting';
+  const wk = C.monday(today), one = series(it); let waiting = it.state === 'waiting', must = !!it.must, later = !!it.later && !waiting;
+  // Must, In Plan and Waiting are switches: nothing is saved before Save.
+  const flip = (text, on, fn) => el('button', { type: 'button', className: 'act', ariaPressed: String(on), onclick: fn }, text), dayLabel = el('label', { htmlFor: 'e-day' }), timeBox = el('div', {}, el('label', { htmlFor: 'e-time' }, 'Time'), time);
+  const bMust = flip('Must', must, () => { must = !must; draw(); }), bPlan = flip('In Plan', later, () => { later = !later; if (later) { if (waiting) waiting = false; day.value = time.value = ''; } draw(); });
+  const bWait = flip('Waiting', waiting, () => { waiting = !waiting; if (waiting) later = false; day.value = waiting ? C.addDays(today, 7) : ''; draw(); });
+  const draw = () => { bMust.ariaPressed = String(must); bPlan.ariaPressed = String(later); bWait.ariaPressed = String(waiting); dayLabel.textContent = waiting ? 'Check back' : 'Day'; timeBox.hidden = waiting; };
+  day.oninput = time.oninput = () => { if (day.value || time.value) { later = false; draw(); } }; draw();
   const commit = dlg.commit = () => {
-    const p = { name: name.value.trim() || it.name, size: sz, project: proj.value.trim().toLowerCase(), repeat: rep.value };
+    const [repeat, every] = rep.value.split(':'), p = { name: name.value.trim() || it.name, size: sz, project: proj.value.trim().toLowerCase(), repeat, must };
+    if (+(every || 1) !== (it.every || 1)) p.every = +(every || 1);
     const a = area.value === '+' ? fresh.value.trim() || it.area : area.value; if (a !== it.area) { p.area = a; if (a !== 'Work') p.tag = ''; }
-    if (waiting) p.check = day.value; else { p.day = day.value; p.time = day.value ? time.value : ''; if (day.value) { p.fresh = false; if (it.later) { p.later = false; p.week = wk; } } }
+    const at = waiting ? '' : time.value, on = waiting ? '' : day.value || (at ? dayFor(at) : '');
+    if (waiting) { p.state = 'waiting'; p.check = day.value || C.addDays(today, 7); if (it.state !== 'waiting') Object.assign(p, { day: '', time: '', later: false, fresh: false }); }
+    else {
+      p.day = on; p.time = at; if (it.state === 'waiting') Object.assign(p, { state: 'open', check: '', week: wk });
+      if (later !== !!it.later) Object.assign(p, later ? { later: true, week: '', fresh: false, carried: 0 } : { later: false, week: C.monday(on || today), fresh: false }); else if (on) p.fresh = false;
+    }
     if (p.size !== it.size) store.count('fixed_size'); if (p.area) store.count('fixed_area'); if (p.name !== it.name) store.count('fixed_name');
     if (p.name !== it.name) p.hint = '';
     // A new day for a repeat moves this one time, as it does everywhere else.
-    if (series(it) && p.repeat === it.repeat && p.day && p.day !== it.day) {
+    if (series(it) && p.repeat === it.repeat && !('every' in p) && p.day && p.day !== it.day) {
       const { day: d, time: t, fresh, later, week, ...rest } = p, b = store.set(id, rest); plan(store.items.get(id), d, { time: t }); const back = undo; if (b) undo = () => { back?.(); store.set(id, b); }; return;
     }
-    const before = store.set(id, p); if (before) { toast('Saved', () => store.set(id, before)); render(); }
+    const before = store.set(id, p); if (before) { toast(at && !day.value ? `Saved for ${dayText(on)} ${at}` : 'Saved', () => store.set(id, before)); } render();
   };
-  const go = (patch, text, n) => () => { dlg.commit = null; commit(); dlg.close(); change(id, patch, text, n); };
   const first = el('input', { placeholder: 'e.g. measure the ogrodek', id: 'e-first' });
   show(el('label', { htmlFor: 'e-name' }, 'Task'), name, it.text !== it.name && el('p', { className: 'small' }, 'You typed: ' + it.text),
     el('div', { className: 'two' }, el('div', {}, el('label', {}, 'Size'), el('div', { className: 'step' }, el('button', { type: 'button', ariaLabel: 'Smaller', onclick: () => step(-1) }, '−'), szl, el('button', { type: 'button', ariaLabel: 'Bigger', onclick: () => step(1) }, '+'))),
-      el('div', {}, el('label', { htmlFor: 'e-area' }, 'Category'), area, fresh), el('div', {}, el('label', { htmlFor: 'e-day' }, waiting ? 'Check back' : 'Day'), day), !waiting && el('div', {}, el('label', { htmlFor: 'e-time' }, 'Time'), time),
+      el('div', {}, el('label', { htmlFor: 'e-area' }, 'Category'), area, fresh), el('div', {}, dayLabel, day), timeBox,
       el('div', {}, el('label', { htmlFor: 'e-proj' }, 'Project'), proj), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep)),
     split && [el('label', { htmlFor: 'e-first' }, 'Smaller first step'), first, el('div', { className: 'acts' }, act('Start with this', () => {
       const t = first.value.trim(); if (!t) return first.focus(); dlg.commit = null; dlg.close();
-      const o = C.parse(t, today, model), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || !!it.must, week: wk, src: 'typed' }), b = store.set(id, { later: true, week: '', carried: 0, project: it.project || it.name.toLowerCase() });
-      store.count('split'); toast('The rest waits in Plan', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
-    el('div', { className: 'acts' }, waiting ? act('No longer waiting', go({ state: 'open', check: '', later: false, week: wk }, 'Back in this week')) : [
-      act(it.must ? 'Not a must' : 'Must', go({ must: !it.must, later: false, week: wk, fresh: false }, it.must ? 'Not a must' : 'Must this week', 'must')),
-      it.later ? act('This week', go({ later: false, week: wk }, 'Moved to this week', 'to_week'))  : act('Not this week', series(it) ? () => { dlg.commit = null; commit(); dlg.close(); skip(store.items.get(id)); } : go({ later: true, week: '', must: false, day: '', time: '', carried: 0 }, 'Back in Plan', 'to_later')),
-      act('Waiting', go({ state: 'waiting', check: C.addDays(today, 7), must: false }, 'Check back in a week', 'waiting'))],
-      !split && !waiting && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', () => { dlg.commit = null; commit(); dlg.close(); remove(store.items.get(id)); }, 'bad')), el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
+      const o = parseOne(t), n = store.add({ ...o, area: it.area, tag: it.tag, project: it.project || it.name.toLowerCase(), must: !!o.must || !!it.must, week: wk, src: 'typed' }), b = store.set(id, { later: true, week: '', carried: 0, project: it.project || it.name.toLowerCase() });
+      store.count('split'); toast('The rest is in Plan', () => { store.set(n.id, { state: 'dropped' }); store.set(id, b); }); render(); }, 'main'))],
+    el('div', { className: 'acts', role: 'group', ariaLabel: 'State' }, bMust, !one && [bPlan, bWait]),
+    el('div', { className: 'acts end' }, one && act('Skip once', () => { dlg.commit = null; commit(); dlg.close(); skip(store.items.get(id)); }), !split && it.state !== 'waiting' && act('Split', () => { dlg.commit = null; commit(); edit(id, true); }), act('Delete', () => { dlg.commit = null; dlg.close(); remove(store.items.get(id)); }, 'bad'),
+      el('span', { className: 'gap' }), act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   if (split) first.focus(); else dlg.querySelector('.main')?.focus();
 }
 function rename(a) {
@@ -456,10 +520,18 @@ function more() {
   const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: window.claude ? 'All devices are up to date.' : 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status];
   const note = el('textarea', { rows: 2, placeholder: 'What annoyed you?', id: 'm-note' }), n = Object.entries(store.usage[today] || {}).filter(([k, v]) => typeof v === 'number' && !['sent', 'v'].includes(k)).map(([k, v]) => `${k.replaceAll('_', ' ')} ${v}`).join(', ');
   show(el('h2', {}, 'More'), el('p', { className: 'small' }, st), el('label', { htmlFor: 'm-note' }, 'This annoys me'), note, el('div', { className: 'acts' }, act('Save note', () => { if (note.value.trim()) { store.note(ui.screen, note.value.trim()); dlg.close(); toast('Noted'); } }, 'main')),
-    el('p', { className: 'small' }, 'Counted today, without any task text: ' + (n || 'nothing yet')), el('div', { className: 'acts' },
-      act('Fresh start', () => { dlg.close(); const b = all().filter(x => inWeek(x) && !x.meeting && !x.repeat).map(x => [x.id, store.set(x.id, { later: true, week: '', must: false, day: '', time: '', carried: 0 })]); toast(`${b.length} tasks are back in Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render(); }),
-      act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, (C.TAGS[x.tag] ? C.TAGS[x.tag] + ' ' : '') + x.name, x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } }),
-      window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Calendar', calendarSettings), act('Claude', claudeSettings), act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)], act('Close', () => dlg.close())));
+    el('div', { className: 'acts' }, act('Fresh start', freshStart),
+      act('Copy all tasks', async e => { const t = ['state\tarea\ttask\ttyped\tday\tdone'].concat(all().map(x => [x.later && x.state === 'open' ? 'later' : x.state, x.area, (C.TAGS[x.tag] ? C.TAGS[x.tag] + ' ' : '') + x.name, x.text, x.day, x.doneAt].map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t'))).join('\n'); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } })),
+    el('h2', { className: 'part' }, 'Settings'), el('div', { className: 'acts' },
+      window.claude ? act('Copy for the new app', async e => { try { await navigator.clipboard.writeText(JSON.stringify({ week: 1, items: all(), sugg: [...store.sugg.values()], config: store.config })); store.count('exported'); e.target.textContent = 'Copied. Paste it there'; } catch { e.target.textContent = 'Copy was blocked'; } }) : [act('Calendar', calendarSettings), act('Claude', claudeSettings), act('Connect sheet', connectSheet), act('Bring in tasks', bringIn)]),
+    el('p', { className: 'small' }, 'Counted today, without any task text: ' + (n || 'nothing yet')), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
+}
+// It empties the week, so it asks first.
+function freshStart() {
+  const l = all().filter(x => inWeek(x) && !x.meeting && !x.repeat);
+  show(el('h2', {}, l.length ? `Move ${l.length} ${l.length === 1 ? 'task' : 'tasks'} to Plan?` : 'Nothing to move'), el('p', { className: 'small' }, l.length ? 'This empties your week, and clears their days, times and musts. Meetings and repeats stay.' : 'Your week has only meetings and repeats.'), el('div', { className: 'acts end' }, act(l.length ? 'Cancel' : 'Close', () => dlg.close()), l.length > 0 && act('Move them', () => {
+    dlg.close(); const b = l.map(x => [x.id, store.set(x.id, { later: true, week: '', must: false, day: '', time: '', carried: 0 })]); toast(`Moved ${b.length} tasks to Plan`, () => b.forEach(([id, p]) => p && store.set(id, p))); store.count('fresh_start'); render();
+  }, 'main')));
 }
 // --- calendar and Claude ---
 const copyFile = (text, file) => act(text, async e => { try { await navigator.clipboard.writeText(await (await fetch(file)).text()); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } });
@@ -530,7 +602,7 @@ function move(x, y) {
 }
 // Where in the list the task would land. Tasks with a time keep their own order.
 function spot(it, z, y) {
-  const d = z.dataset.drop.slice(4), day = z.dataset.drop.startsWith('day:'), l = (day ? onDay(d) : anyDay()).filter(x => x.id !== it.id && !x.time), rows = [...z.querySelectorAll('.row[data-id]')].filter(r => l.some(x => x.id === r.dataset.id));
+  const d = z.dataset.drop.slice(4), day = z.dataset.drop.startsWith('day:'), l = (day ? onDay(d) : anyDay()).filter(x => x.id !== it.id && !x.time), near = day ? l : among({ ...it, day: '' }, l), rows = [...z.querySelectorAll('.row[data-id]')].filter(r => near.some(x => x.id === r.dataset.id));
   if (!rows.length || it.time) return null;
   const box = rows.map(r => r.getBoundingClientRect()), below = box.findIndex(b => y < b.top + b.height / 2), b = below < 0 ? box[box.length - 1] : box[below], i = l.findIndex(x => x.id === rows[below < 0 ? rows.length - 1 : below].dataset.id) + (below < 0 ? 1 : 0);
   return { order: between(l, i), must: day ? !!it.must : mustAt(it, l, i), left: b.left, width: b.width, y: below < 0 ? b.bottom : b.top };
@@ -560,18 +632,20 @@ function render() {
   if (drag?.on || drag?.swipe) return;
   // Changes from other devices must not take away a name that is being typed.
   const typed = document.activeElement?.id === 'name' ? document.activeElement : null, caret = typed?.selectionStart; if (typed && ui.edit === typed.dataset.id && typed.value.trim() !== store.items.get(ui.edit)?.name) return;
+  if (document.activeElement?.matches('#when, .area-pick')) return; // nor close a picker
   model = C.learn(all()); $('hide').title = $('hide').ariaLabel = ui.hide ? 'Show work' : 'Hide work'; $('hide').setAttribute('aria-pressed', ui.hide);
   for (const s of ['week', 'all', 'done']) $('tab-' + s).toggleAttribute('aria-current', ui.screen === s);
   $('title').textContent = ui.screen === 'week' ? 'This week' : ui.screen === 'all' ? 'Plan' : 'Done';
-  if (document.activeElement?.id === 'find' && ui.screen === 'all') return ui.body(); // the search box stays, so the keyboard does too
+  if (document.activeElement?.id === 'find' && ui.screen === 'all') { ui.body(); if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); } return; } // the search box stays, so the keyboard does too
   const y = scrollY, ny = document.querySelector('.now')?.scrollTop; main.replaceChildren(...(ui.screen === 'week' ? week() : ui.screen === 'all' ? planning() : history())); if (scrollY !== y) scrollTo(0, y); if (ny) { const n = document.querySelector('.now'); if (n) n.scrollTop = ny; }
+  if (ui.scroll) { ui.scroll = false; document.querySelector('.edit')?.scrollIntoView({ block: 'nearest' }); }
   if (typed && typed.dataset.id === ui.edit) { const i = $('name'); i?.focus({ preventScroll: true }); i?.setSelectionRange(caret, caret); }
 }
 function newDay() {
   today = C.iso(new Date()); if (!store.items.size) return;
   for (const it of all()) { const p = C.roll(it, today); if (p) { store.set(it.id, p); if (p.carried) store.count('carried'); if (p.missed) store.count('missed'); } }
 }
-const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); ui.edit = null; document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
+const go = s => { if (ui.screen !== s) store.count('screen_' + s); ui.screen = s; saveName(); setEdit(); document.activeElement?.blur(); scrollTo(0, 0); render(); toToday(); };
 // On a wide screen the week opens at today, with the days before it one scroll up.
 function toToday() { const t = ui.screen === 'week' && innerWidth >= 1000 && document.querySelector('.today'), y = t ? t.getBoundingClientRect().top : 0; if (y > innerHeight * .45) scrollBy(0, y - 90); }
 $('tab-week').onclick = () => go('week'); $('tab-all').onclick = () => go('all'); $('tab-done').onclick = () => go('done'); $('more').onclick = more;

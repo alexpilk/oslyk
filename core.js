@@ -37,6 +37,14 @@
     }
   }
   const codeStart = () => new RegExp('^(' + (Object.keys(TAGS).join('|') || '(?!)') + ')\\b\\s*[:\\-]?\\s*', 'i');
+  // Polish names of days and months are read as the English ones.
+  const PL = [['monday', 'poniedzia[łl](?:ek|ku)'], ['tuesday', 'wtor(?:ek|ku)'], ['wednesday', '[śs]rod[aęey]'], ['thursday', 'czwart(?:ek|ku)'], ['friday', 'pi[ąa]t(?:ek|ku)'], ['saturday', 'sobot[aęey]'], ['sunday', 'niedziel[aęei]']];
+  const PL_MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'wrze[śs]nia', 'pa[źz]dziernika', 'listopada', 'grudnia'];
+  function english(s) {
+    for (const [en, pl] of PL) s = s.replace(new RegExp(`(?<!\\p{L})(?:(co|w|we|do)\\s+)?${pl}(?!\\p{L})`, 'giu'), (_, w) => ({ co: 'every ', do: 'by ', w: 'on ', we: 'on ' }[(w || '').toLowerCase()] || '') + en);
+    PL_MONTHS.forEach((pl, i) => { s = s.replace(new RegExp(`(\\d\\s+)${pl}(?!\\p{L})`, 'giu'), '$1' + MONTHS[i]); });
+    return s.replace(/(?<!\p{L})co\s+(tydzień|miesiąc|rok)(?!\p{L})/giu, (_, u) => 'every ' + { t: 'week', m: 'month', r: 'year' }[u[0].toLowerCase()]);
+  }
   const words = s => (s.toLowerCase().match(/\p{L}{3,}/gu) || []);
 
   // Every filed task teaches the guesses. Areas the person chose themselves count three times.
@@ -70,32 +78,42 @@
     return 30;
   }
 
-  // One typed line -> the fields of a task.
-  function parse(raw, today, model) {
+  // One typed line -> the fields of a task. `now` is the time of day, for times typed without a day.
+  // A repeat on several weekdays also gets `days`, one date for each, and parseNote makes a task of each.
+  function parse(raw, today, model, now = '00:00') {
     const text = raw.replace(/^\s*(?:[*•]|-(?!-)|\[[ x]?\])\s*/i, '').trim();
     const o = { text, name: '', area: '', tag: '', later: false, must: false, state: 'open', day: '', time: '', repeat: '', project: '', check: '', meeting: false };
-    let s = text;
+    let s = english(text);
     const cut = re => { const m = s.match(re); if (m) s = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); return m; };
 
     let m = cut(codeStart());
-    if (m && s) { o.tag = m[1].toLowerCase(); o.area = 'Work'; } else if (m) s = text;
+    if (m && s) { o.tag = m[1].toLowerCase(); o.area = 'Work'; } else if (m) s = english(text);
     if (cut(/!+\s*$/)) o.must = true;
     if (cut(/\s+-*\s*(wait|waiting|czekam)\s*$/i)) { o.state = 'waiting'; o.check = addDays(today, 7); }
     if (cut(/\s+-*\s*(later|someday|kiedyś)\s*$/i)) o.later = true;
 
     const WD = '(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|rsday|urday)?';
-    const TM = '(?:\\s+(?:at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?(?![\\d\\p{L}.]))?';
+    const TM = '(?:\\s+(?:at\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?(?![\\d\\p{L}.]))?';
+    const MN = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)', month = x => MONTHS.indexOf(x.slice(0, 3).toLowerCase());
     const clock = (h, mi, ap) => {
       if (h == null) return ''; h = +h;
+      if (!ap && mi == null && h >= 1 && h <= 6) h += 12; // “fri 5” is five in the afternoon
       if (ap && /pm/i.test(ap) && h < 12) h += 12; if (ap && /am/i.test(ap) && h === 12) h = 0;
       return h < 24 && +(mi || 0) < 60 ? `${pad(h)}:${mi || '00'}` : '';
     };
-    if (!new RegExp(`\\bevery\\s+(?:${WD}\\b|${MONTHS.join('|')})`, 'i').test(s) && (m = cut(new RegExp(`\\b(?:every\\s*day|daily|codziennie)(?!\\p{L})${TM}`, 'iu')))) {
+    const EACH = `(?:${WD}\\b|weekdays?\\b|${MN}\\b)`, dates = l => [...new Set(l)].map(i => nextWeekday(today, i)).sort();
+    if ((m = cut(new RegExp(`\\b(?:every\\s+(?:week\\s?days?|work(?:ing)?\\s?days?)|(?:every\\s+)?(?:weekdays|mon(?:day)?\\s*[-–]\\s*fri(?:day)?))\\b${TM}`, 'iu')))) {
+      o.repeat = 'weekly'; o.days = dates([1, 2, 3, 4, 5]); o.day = o.days[0]; o.time = clock(m[1], m[2], m[3]);
+    } else if ((m = cut(new RegExp(`\\bevery\\s+(${WD}(?:\\s*(?:,|&|\\band\\b|\\bi\\b)\\s*(?:and\\s+|every\\s+)?${WD})+)\\b${TM}`, 'iu')))) {
+      o.repeat = 'weekly'; o.days = dates(m[1].toLowerCase().match(/\b(sun|mon|tue|wed|thu|fri|sat)/g).map(x => DAYS.indexOf(x))); o.day = o.days[0]; o.time = clock(...m.slice(-3));
+    } else if ((m = cut(/\bevery\s+(other|second|\d{1,2}|two|three|four|six)\s+(day|week|month|year)s?\b/i))) {
+      const n = +m[1] || { three: 3, four: 4, six: 6 }[m[1].toLowerCase()] || 2; o.repeat = { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' }[m[2].toLowerCase()]; if (n > 1) o.every = n;
+    } else if (!new RegExp(`\\bevery\\s+${EACH}`, 'i').test(s) && (m = cut(new RegExp(`\\b(?:every\\s*day|daily|codziennie)(?!\\p{L})${TM}`, 'iu')))) {
       o.repeat = 'daily'; o.day = today; o.time = clock(m[1], m[2], m[3]);
     } else if ((m = cut(new RegExp(`\\bevery\\s+${WD}\\b${TM}`, 'iu')))) {
       o.repeat = 'weekly'; o.day = nextWeekday(today, DAYS.indexOf(m[1].toLowerCase())); o.time = clock(m[2], m[3], m[4]);
-    } else if ((m = cut(new RegExp(`\\bevery\\s+(${MONTHS.join('|')})[a-z]*(?:\\s+(\\d{1,2}))?\\b`, 'i')))) {
-      o.repeat = 'yearly'; o.day = nextMonthDay(today, MONTHS.indexOf(m[1].toLowerCase()), +(m[2] || 1));
+    } else if ((m = cut(new RegExp(`\\bevery\\s+${MN}(?:\\s+(\\d{1,2}))?\\b`, 'i')))) {
+      o.repeat = 'yearly'; o.day = nextMonthDay(today, month(m[1]), +(m[2] || 1));
     } else if ((m = cut(/\bevery\s+(week|month|year)\b|\b(weekly|monthly|yearly)\b/i))) {
       o.repeat = (m[1] ? m[1] + 'ly' : m[2]).toLowerCase();
     } else if (/\bannual\b/i.test(s)) o.repeat = 'yearly';
@@ -115,17 +133,30 @@
       o.day = m[1] ? addDays(nextMon, (DAYS.indexOf(m[1].toLowerCase()) + 6) % 7) : /week/i.test(m[0]) ? nextMon : nextMonths(today.slice(0, 8) + '01', 1); o.time = clock(m[2], m[3], m[4]);
     }
     if (!o.day) {
-      const wd = new RegExp(`\\b(?:on\\s+)?${WD}\\b${TM}`, 'iu'), w = s.match(wd);
+      const wd = new RegExp(`\\b(?:(?:on|by)\\s+)?${WD}\\b${TM}`, 'iu'), w = s.match(wd);
       // "sun" and "sat" are also ordinary words, so they count only at the end or with a time.
-      if (w && (w[2] || !/^(on\s+)?(sun|sat)$/i.test(w[0].trim()) || w.index + w[0].length === s.length) && (m = cut(wd))) {
+      if (w && (w[2] || !/^((on|by)\s+)?(sun|sat)$/i.test(w[0].trim()) || w.index + w[0].length === s.length) && (m = cut(wd))) {
         o.day = nextWeekday(today, DAYS.indexOf(m[1].toLowerCase())); o.time = clock(m[2], m[3], m[4]);
-      } else if ((m = cut(new RegExp(`\\b(today|tonight|tomorrow|dziś|dzisiaj|jutro)(?!\\p{L})${TM}`, 'iu')))) {
-        o.day = /tom|jut/i.test(m[1]) ? addDays(today, 1) : today; o.time = clock(m[2], m[3], m[4]);
-      } else if ((m = cut(new RegExp(`\\b(?:on\\s+|by\\s+)?(\\d{1,2})\\s+(${MONTHS.join('|')})[a-z]*\\b${TM}`, 'iu')))) {
-        if (+m[1] >= 1 && +m[1] <= 31) { o.day = nextMonthDay(today, MONTHS.indexOf(m[2].toLowerCase()), +m[1]); o.time = clock(m[3], m[4], m[5]); }
-      }
+      } else if ((m = cut(new RegExp(`(?<!\\p{L})(?:by\\s+)?(today|tonight|this\\s+(?:morning|afternoon|evening)|tomorrow|dziś|dzisiaj|jutro|pojutrze)(?!\\p{L})${TM}`, 'iu')))) {
+        o.day = addDays(today, /^poj/i.test(m[1]) ? 2 : /^(tom|jut)/i.test(m[1]) ? 1 : 0); o.time = clock(m[2], m[3], m[4]);
+      } else if ((m = s.match(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?(?:\\s+${MN})?\\s*[-–]\\s*\\d{1,2}(?:st|nd|rd|th)?\\s+${MN}\\b`, 'i')))) {
+        const d = +m[0].match(/\d+/)[0]; if (d >= 1 && d <= 31) o.day = nextMonthDay(today, month(m[1] || m[2]), d); // “14 jan - 22 jan” starts on the first day, and the name keeps both
+      } else if ((m = cut(new RegExp(`\\b(?:on\\s+|by\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MN}\\b${TM}`, 'iu')))) {
+        if (+m[1] >= 1 && +m[1] <= 31) { o.day = nextMonthDay(today, month(m[2]), +m[1]); o.time = clock(m[3], m[4], m[5]); }
+      } else if ((m = cut(new RegExp(`\\b(?:on\\s+|by\\s+)?${MN}\\s+(\\d{1,2})(?:(?:st|nd|rd|th)\\b|(?=\\s*$|\\s+at\\b|\\s+\\d))${TM}`, 'iu')))) {
+        if (+m[2] >= 1 && +m[2] <= 31) { o.day = nextMonthDay(today, month(m[1]), +m[2]); o.time = clock(m[3], m[4], m[5]); }
+      } else if ((m = cut(new RegExp(`\\b(?:on|by)\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)\\b${TM}`, 'iu')))) {
+        const first = today.slice(0, 8) + '01', at = [0, 1, 2].map(n => addDays(nextMonths(first, n), m[1] - 1)).find(d => d >= today && +d.slice(8) === +m[1]); if (at) { o.day = at; o.time = clock(m[2], m[3], m[4]); }
+      } else if ((m = cut(/\b(?:(?:at|by)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+)?month\b/i))) o.day = addDays(nextMonths(today.slice(0, 8) + '01', 1), -1);
     }
-    if (o.day && !o.time && (m = cut(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i) || cut(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/))) o.time = clock(m[1], m[2], m[3]);
+    // A time that stands apart from the day. Without any day it means today, or tomorrow once that time has passed.
+    if (!o.time) {
+      const dated = o.day || o.repeat;
+      if ((m = cut(/\b(?:(?:at|from)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*[-–]\s*\d{1,2}(?::\d{2})?\s*(am|pm)\b/i))) o.time = clock(m[1], m[2], m[3] || m[4]);
+      else if ((m = cut(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i) || cut(/(?<![\d:])(?:\bat\s+)?([01]\d|2[0-3]|[6-9]):([0-5]\d)(?![\d:])/i) || cut(/\bat\s+([7-9]|1\d|2[0-3])\s*$/i) || (dated && (cut(/\bat\s+(\d{1,2})\b/i) || cut(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/))))) o.time = clock(m[1], m[2], m[3]);
+      if (o.time && !dated) o.day = o.time < now ? addDays(today, 1) : today;
+      else if (o.time && !o.day && o.repeat) o.day = today;
+    }
     if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
     o.name = s || text;
     o.meeting = !!o.time && /\b(standup|stand-up|sync|meeting|meet|1:1|retro|planning|demo|call with)\b/i.test(o.name);
@@ -144,18 +175,18 @@
   }
 
   // A pasted note -> tasks. Headings such as "follow-up:" apply to the lines below them.
-  function parseNote(raw, today, model) {
+  function parseNote(raw, today, model, now) {
     const out = []; let head = null;
     for (const line of sentence(raw)) {
       const l = line.replace(/^\s*[*•]\s*/, '').trim();
       if (!l) continue;
       if (/^[-–—_=\s]+$/.test(l)) { head = null; continue; }
       if (/^[^:]{2,30}:$/.test(l)) { head = /follow|wait|czek/i.test(l) ? 'wait' : /non.?neg|must|urgent/i.test(l) ? 'must' : /later|someday/i.test(l) ? 'later' : null; continue; }
-      const o = parse(line, today, model);
+      const o = parse(line, today, model, now);
       if (head === 'wait' && o.state === 'open') { o.state = 'waiting'; o.check = addDays(today, 7); }
       if (head === 'must') o.must = true;
       if (head === 'later') o.later = true;
-      out.push(o);
+      const { days, ...one } = o; out.push(...(days || [o.day]).map(day => ({ ...one, day })));
     }
     return out;
   }
@@ -175,9 +206,9 @@
   }
 
   function nextDue(it, today) {
-    let d = it.day || today;
+    let d = it.day || today; const n = it.every || 1; // every n days, weeks, months or years
     do {
-      d = it.repeat === 'daily' ? addDays(d, 1) : it.repeat === 'weekly' ? addDays(d, 7) : nextMonths(d, it.repeat === 'yearly' ? 12 : 1);
+      d = it.repeat === 'daily' ? addDays(d, n) : it.repeat === 'weekly' ? addDays(d, 7 * n) : nextMonths(d, n * (it.repeat === 'yearly' ? 12 : 1));
     } while (d <= today);
     return d;
   }
