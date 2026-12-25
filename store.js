@@ -96,6 +96,6 @@ function sheetRemote(store, url, key) {
   const poll = () => { if (!document.hidden) store.push(0); };
   // Coming back, often straight from Google Calendar, asks for the meetings again, unless that was seconds ago.
   const back = () => { if (!document.hidden && Date.now() - (store.calendarAt || 0) > 15000) store.calendarAt = 0; poll(); };
-  document.addEventListener('visibilitychange', back); addEventListener('online', back); setInterval(poll, 30000);
+  document.addEventListener('visibilitychange', back); addEventListener('online', back); addEventListener('focus', back); setInterval(poll, 30000);
   return remote;
 }
