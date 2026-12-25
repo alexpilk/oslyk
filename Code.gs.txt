@@ -42,17 +42,20 @@ function doPost(e) {
 function withLock_(f) { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { return f(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); } }
 
 function read_() {
-  const keep = ['id', 'name', 'text', 'state', 'area', 'project', 'size', 'must', 'later', 'day', 'time', 'repeat', 'check', 'carried'], set = settings_(), today = day_(new Date());
+  const keep = ['id', 'name', 'text', 'state', 'area', 'project', 'size', 'must', 'later', 'day', 'time', 'repeat', 'check', 'carried', 'how', 'nocheck', 'news'], set = settings_(), today = day_(new Date());
   // Claude sees when work meetings are, and never what they are called.
   const calendar = hasCalendar_() ? meetings_(set, today, plus_(today, 15)).list.filter(e => !set['hide ' + e.key]).map(e => ({ day: e.day, time: e.time, end: e.end, name: codes_(set).indexOf(e.as) >= 0 || e.as === 'Work' ? 'busy' : e.name })) : [];
   const tasks = tasks_().filter(t => t.state === 'open' || t.state === 'waiting').map(t => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])));
   return { ok: true, today, limit: Number(set.suggestions) || 5, tasks, calendar, suggestions: rows_(tab_('Suggestions')).map(r => ({ item: r[1], state: r[2], kind: r[3], value: r[4], note: r[5] || '' })), settings: rows_(tab_('Settings')).filter(r => /^(code|area) /.test(r[0])) };
 }
 function suggest_(q) {
-  // Tidying up and news from outside have the same number of places each, so that one never crowds out the other. The number is 'suggestions' in Settings.
-  const s = tab_('Suggestions'), kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'when', 'add', 'news'], outside = k => k === 'add' || k === 'news', limit = Number(settings_().suggestions) || 5, free = {};
-  for (const o of [true, false]) free[o] = limit - rows_(s).filter(r => r[2] === 'new' && outside(r[3]) === o).length;
-  const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value && (x.kind === 'add' || x.item) && free[outside(x.kind)]-- > 0);
+  // Tidying up, news from outside and questions have the same number of places each, so that one never crowds out the other. The number is 'suggestions' in Settings.
+  const s = tab_('Suggestions'), kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'when', 'add', 'news', 'ask'], group = k => (k === 'ask' ? 'ask' : k === 'add' || k === 'news' ? 'mail' : 'tidy'), limit = Number(settings_().suggestions) || 5, free = {};
+  const open = rows_(s).filter(r => r[2] === 'new'), items = new Map(tasks_().map(t => [t.id, t])), asked = new Set(open.filter(r => r[3] === 'ask').map(r => r[1]));
+  for (const g of ['tidy', 'mail', 'ask']) free[g] = limit - open.filter(r => group(r[3]) === g).length;
+  // A follow-up you told Claude to leave alone stays alone, and so do work ones. One question for each, and none once it is explained.
+  const follow = x => { const t = items.get(x.item); if (!t || t.state !== 'waiting' || t.nocheck || t.area === 'Work') return false; if (x.kind === 'news') return true; if (t.how || asked.has(t.id)) return false; asked.add(t.id); return true; };
+  const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value && (x.kind === 'add' || x.item) && free[group(x.kind)] > 0 && (['ask', 'news'].indexOf(x.kind) < 0 || follow(x)) && free[group(x.kind)]-- > 0);
   if (good.length) { const r = s.getRange(s.getLastRow() + 1, 1, good.length, 6); r.setNumberFormat('@'); r.setValues(safe_(good.map(x => [Utilities.getUuid(), String(x.item || ''), 'new', x.kind, String(x.value).slice(0, 500), String(x.note || '').slice(0, 300)]))); }
   return { ok: true, added: good.length };
 }
@@ -123,15 +126,15 @@ function sync_(q) {
   const u = tab_('Usage'), ids = rows_(u).map(r => r[0]);
   (q.usage || []).forEach(x => { const i = ids.indexOf(x.id), v = [[x.id, JSON.stringify(x)]]; if (i < 0) { u.appendRow(v[0]); ids.push(x.id); } else u.getRange(i + 2, 1, 1, 2).setValues(v); });
   const config = config_(q.config); (q.settings || []).forEach(x => /^(calendar|hide) \S|^morning$/.test(x[0]) && set_(String(x[0]).slice(0, 300), String(x[1] || '').slice(0, 200)));
-  return { ok: true, can: { calendar: hasCalendar_(), claude: !!PropertiesService.getScriptProperties().getProperty('CLAUDE_TOKEN') }, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
+  return { ok: true, can: { ask: true, calendar: hasCalendar_(), claude: !!PropertiesService.getScriptProperties().getProperty('CLAUDE_TOKEN') }, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
 }
 
 // Claude writes one plain row per suggestion: kind is name, size, must, area, split (one step per line), same (id of the task to keep),
-// when (a day and time for a task), add (a new task) or news (what came in on a task that waits). The note says where it comes from.
+// when (a day and time for a task), add (a new task), news (what came in on a follow-up) or ask (a question about a follow-up). The note says where it comes from.
 function suggestions_() {
   return rows_(tab_('Suggestions')).filter(r => r[0]).map(r => {
     const [id, item, state, kind, value, note] = r.map(String), o = { id, item, state: state || 'new' }; if (note) o.note = note;
-    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value; else if (kind === 'news') o.news = value;
+    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value; else if (kind === 'news') o.news = value; else if (kind === 'ask') o.ask = value;
     else if (kind === 'when') { const m = value.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/); if (!m) return null; o.set = { day: m[1], time: m[2] }; }
     else if (kind === 'size') o.set = { size: Number(value) }; else if (kind === 'must') o.set = { must: value === 'yes' }; else if (kind === 'name' || kind === 'area') o.set = { [kind]: value }; else return null;
     return o;

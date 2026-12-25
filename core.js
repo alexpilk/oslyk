@@ -78,6 +78,9 @@
     return 30;
   }
 
+  // A follow-up is something to look at again, not to do: its day is the day to check back, a week from now unless another one is named.
+  const followUp = (o, today) => { Object.assign(o, { state: 'waiting', check: o.day || o.check || addDays(today, 7), day: '', time: '', repeat: '', later: false }); for (const k of ['days', 'implied', 'every']) delete o[k]; return o; };
+
   // One typed line -> the fields of a task. `now` is the time of day, for times typed without a day.
   // A repeat on several weekdays also gets `days`, one date for each, and parseNote makes a task of each. `implied` marks a day that only the time gave.
   function parse(raw, today, model, now = '00:00') {
@@ -89,7 +92,8 @@
     let m = cut(codeStart());
     if (m && s) { o.tag = m[1].toLowerCase(); o.area = 'Work'; } else if (m) s = english(text);
     if (cut(/!+\s*$/)) o.must = true;
-    if (cut(/\s+-*\s*(wait|waiting|czekam)\s*$/i)) { o.state = 'waiting'; o.check = addDays(today, 7); }
+    // “follow-up: refund” loses the label, “follow up with Mia” keeps it, because it is part of the name.
+    if (cut(/^follow[\s-]?ups?\s*[:–-]\s*(?=\S)/i) || /^follow[\s-]?up\s+\S/i.test(s) || cut(/\s+-*\s*(wait|waiting|czekam)\s*$/i)) o.state = 'waiting';
     if (cut(/\s+-*\s*(later|someday|kiedyś)\s*$/i)) o.later = true;
 
     const WD = '(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|rsday|urday)?';
@@ -159,6 +163,7 @@
     }
     if (!o.tag && (m = s.match(/^([\p{L}][\p{L}\d ]{2,18}):\s+(\S.*)$/u))) { o.project = m[1].trim().toLowerCase(); s = m[2]; }
     o.name = s || text;
+    if (o.state === 'waiting') followUp(o, today);
     o.meeting = !!o.time && /\b(standup|stand-up|sync|meeting|meet|1:1|retro|planning|demo|call with)\b/i.test(o.name);
     if (!o.area) o.area = guessArea(o.project ? o.project + ' ' + o.name : o.name, model);
     o.size = o.meeting ? 30 : guessSize(text);
@@ -184,7 +189,7 @@
       if (/^[-–—_=\s]+$/.test(l)) { head = null; continue; }
       if (/^[^:]{2,30}:$/.test(l)) { head = /follow|wait|czek/i.test(l) ? 'wait' : /non.?neg|must|urgent/i.test(l) ? 'must' : /later|someday/i.test(l) ? 'later' : null; continue; }
       const o = parse(line, today, model, now);
-      if (head === 'wait' && o.state === 'open') { o.state = 'waiting'; o.check = addDays(today, 7); }
+      if (head === 'wait' && o.state === 'open') followUp(o, today);
       if (head === 'must') o.must = true;
       if (head === 'later') o.later = true;
       const { days, implied, ...one } = o; if (here && (implied || !o.day)) { if (o.state === 'waiting') one.check = here; else if (!o.later) one.day = here; }
@@ -232,6 +237,6 @@
     return Object.keys(p).length ? p : null;
   }
 
-  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, same, merge, nextDue, visible, roll, patience };
+  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, followUp, same, merge, nextDue, visible, roll, patience };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
