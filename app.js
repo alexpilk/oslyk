@@ -540,7 +540,7 @@ function updateScript(why) {
   show(el('h2', {}, 'Update the script in your sheet'), el('p', { className: 'small' }, why + ' Do this once, on a computer. Your tasks stay as they are.'), el('ol', { className: 'steps' },
     step('In your sheet, choose ', b('Extensions'), ', then ', b('Apps Script'), '. Replace everything in ', b('Code.gs'), ' with the new script.', el('div', { className: 'acts' }, copyFile('Copy the script', 'Code.gs.txt'))),
     step('Open ', b('Project Settings'), ' (the gear) and tick ', b('Show "appsscript.json"'), '. Back in the editor, open that file, replace everything in it and save.', el('div', { className: 'acts' }, copyFile('Copy the settings', 'appsscript.json.txt'))),
-    step('Pick ', b('setup'), ' and press ', b('Run'), '. Google asks to see your calendars and their events, and to manage only calendars this script makes.'),
+    step('Pick ', b('setup'), ' and press ', b('Run'), '. Google asks to see your calendars and their events, and to manage only calendars this script makes. Tick every box there, because Google leaves them empty.'),
     step('Choose ', b('Deploy'), ', ', b('Manage deployments'), ', the pencil, version ', b('New version'), ', then ', b('Deploy'), '. The address and your code stay the same.')),
     el('div', { className: 'acts end' }, act('Close', () => dlg.close(), 'main')));
 }
@@ -559,7 +559,10 @@ async function calendarSettings() {
     const list = await store.remote.calendars();
     picks = list.map(c => { const now = store.setting('calendar ' + c.id) || Object.keys(C.TAGS).find(t => c.name.includes(C.TAGS[t])) || 'off'; return [c.id, el('select', { ariaLabel: c.name }, [['off', 'Don’t show'], ...Object.entries(C.TAGS).map(([k, v]) => [k, v + ' Work']), ...areas().map(a => [a, emo({ area: a }) + ' ' + a])].map(([v, t]) => el('option', { value: v, selected: v === now }, t))), c.name]; });
     box.replaceChildren(...picks.map(([, s, n]) => el('label', { className: 'cal' }, el('span', {}, n), s)));
-  } catch { box.replaceChildren(el('p', { className: 'small' }, 'No answer from Google. Check the connection and try again.')); }
+  } catch (e) {
+    // Google's own message comes in the language of the account, so look for the permission it names.
+    if (/googleapis\.com\/auth\/|#authorization/.test(e?.message)) return updateScript('Google hasn’t given the script every calendar permission yet. If the script and settings are already the newest, only step 3 is needed.');
+    box.replaceChildren(el('p', { className: 'small' }, 'No answer from Google. Check the connection and try again.')); }
 }
 function claudeSettings() {
   if (!store.remote?.connectClaude) return connectSheet();

@@ -13,6 +13,8 @@ const TABS = {
 
 // Run once by hand. Makes the tabs and the keys.
 function setup() {
+  // Google lets you leave out single permissions, and doesn't ask for them again by itself. This asks for the ones still missing.
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   const book = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
   for (const name in TABS) { const s = book.getSheetByName(name) || book.insertSheet(name); if (!s.getLastRow()) { s.getRange(1, 1, s.getMaxRows(), TABS[name].length).setNumberFormat('@'); s.getRange(1, 1, 1, TABS[name].length).setValues([TABS[name]]); s.setFrozenRows(1); } }
   for (const k of ['APP_KEY', 'READER_KEY']) if (!props.getProperty(k)) props.setProperty(k, Utilities.getUuid() + Utilities.getUuid());
