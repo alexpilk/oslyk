@@ -34,7 +34,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .week .done .name{color:var(--dim)}.week .done .name span+span{text-decoration:line-through}.done .emo{opacity:.55}.gone .name,.gone .meta{color:var(--dim)}
 .meta{color:var(--dim);font-size:14px;margin-left:10px;text-align:right;font-variant-numeric:tabular-nums;max-width:40%}.meta:empty{display:none}
 .bin{flex:none;width:44px;height:44px;margin-right:-11px;display:none;place-items:center;color:var(--dim)}.bin:hover{color:var(--bad)}
-@media(hover:hover){.bin{display:grid;opacity:0}.row:hover .bin,.bin:focus-visible,.edit .bin{opacity:1}}
+@media(hover:hover){.bin{display:grid;opacity:0}.row:hover .bin,.bin:focus-visible,.edit .bin{opacity:1}.event .bin:hover{color:inherit}}
 .swipe{background:#1c8a5c;border-radius:12px}.swipe.left{background:#c2362d}.swipe>*{transform:translateX(var(--dx));opacity:.25}.swipe::after{content:"Done";position:absolute;left:14px;color:#fff;font-weight:600;opacity:.6}.swipe.left::after{content:"Delete";left:auto;right:14px}.swipe.far::after{opacity:1}
 
 /* a task opened where it stands */
@@ -109,14 +109,13 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 
 /* plan */
 .area{break-inside:avoid;border-radius:16px;padding:2px 14px 6px;margin-bottom:10px;background:light-dark(oklch(96.5% calc(.03*var(--k)) var(--h)),oklch(27% calc(.035*var(--k)) var(--h)));--dim:light-dark(oklch(44% calc(.05*var(--k)) var(--h)),oklch(80% calc(.04*var(--k)) var(--h)));--tick:light-dark(oklch(66% calc(.1*var(--k)) var(--h)),oklch(66% calc(.1*var(--k)) var(--h)));--fill:light-dark(#fff,#ffffff1c)}
-.area h2,.pickme{color:light-dark(oklch(40% calc(.11*var(--k)) var(--h)),oklch(87% calc(.07*var(--k)) var(--h)))}
+.area h2{color:light-dark(oklch(40% calc(.11*var(--k)) var(--h)),oklch(87% calc(.07*var(--k)) var(--h)))}
 .area .bin{margin-right:-4px}.area .edit{--fill:light-dark(#ebeef1,#303943);--dim:light-dark(#5f6b77,#a5b0bb)}
 .toggle{flex:1;display:flex;gap:7px;align-items:center;min-height:44px;font-weight:600;text-align:left}.toggle::after{content:"";width:8px;height:8px;margin:0 6px 4px auto;border:solid;border-width:0 2px 2px 0;rotate:45deg;opacity:.6}.toggle[aria-expanded=true]::after{rotate:225deg;margin-bottom:-4px}
-.pickme{flex:none;min-width:38px;min-height:34px;padding:0 9px;margin-left:8px;display:grid;place-items:center;background:var(--fill);border-radius:10px;font-size:13px;font-weight:600}.pickme[aria-pressed=true]{background:light-dark(oklch(45% calc(.11*var(--k)) var(--h)),oklch(80% calc(.09*var(--k)) var(--h)));color:light-dark(#fff,#1b2026)}
 #find{width:100%;min-height:46px;border:0;border-radius:14px;padding:8px 16px;background:var(--fill);margin-bottom:14px}
 
 .rank{flex:none;width:34px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:.6}.rank:hover,.rank:focus-visible{opacity:1}.rank svg{width:18px;height:18px}.rank[aria-pressed=true]{opacity:1;color:light-dark(oklch(40% calc(.13*var(--k)) var(--h)),oklch(87% calc(.09*var(--k)) var(--h)))}.rank[aria-pressed=true] svg{stroke-width:3}
-.meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}.rank+.pickme{margin-left:3px}
+.meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}
 h3{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
 .project{margin-top:6px}.project .n{font-weight:350}.ask{display:block;margin:4px 0 0;min-height:44px}p.ask{min-height:0;padding:10px 0}
 .first{margin:0 -8px 6px;padding:8px 8px 2px;border-radius:12px;background:light-dark(oklch(89.5% calc(.075*var(--k)) var(--h)),oklch(37% calc(.06*var(--k)) var(--h)))}.first .name{font-weight:500}
@@ -155,6 +154,7 @@ dialog input,dialog select,dialog textarea{width:100%;min-height:46px;border:0;b
 dialog .check{display:flex;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:18px}dialog .check input{width:22px;min-height:22px;margin:0;flex:none}
 dialog .cal{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:10px;font-size:15px;color:inherit;margin-top:6px}.cal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .end .gap{flex:1}.part{margin-top:18px;border-top:1px solid var(--fill);padding-top:8px}[hidden]{display:none!important}
+.hidden-one{display:flex;align-items:center;gap:10px;padding:5px 0}.hidden-one span{flex:1;overflow-wrap:anywhere}
 .steps{padding-left:22px;margin:0}.steps li{margin:10px 0}
 
 @media(max-width:639px){.area .meta{display:none}}
