@@ -79,11 +79,20 @@ function eventsOn(d) {
   const out = new Map(); if (d < today) return [];
   for (const e of store.events.filter(e => e.day === d && !store.setting('hide ' + e.key)).map(eventOf)) {
     if (!shown(e) || typedToo(e)) continue;
-    const k = JSON.stringify([e.name.trim(), e.time, e.end]), was = out.get(k), keys = [...(was?.keys || []), e.key];
-    out.set(k, { ...(was && (was.area !== 'Other' || e.area === 'Other') ? was : e), keys });
+    const k = JSON.stringify([e.name.trim(), e.time, e.end]), was = out.get(k), keys = [...(was?.keys || []), e.key], ids = [...(was?.ids || []), e.id];
+    out.set(k, { ...(was && (was.area !== 'Other' || e.area === 'Other') ? was : e), keys, ids });
   }
-  return [...out.values()];
+  return [...out.values()].filter(e => !e.ids.some(id => store.items.get('ev-' + id)?.state === 'done'));
 }
+// A ticked meeting is kept as a finished item of its own, so that it stays in Done, on every device. Only that one time is ticked, and the calendar is left alone.
+// Its id comes from the meeting, so two devices ticking it make one item.
+function finishEvent(e) {
+  const id = 'ev-' + e.id, p = { name: e.name, area: e.area, tag: e.tag, state: 'done', doneAt: e.day, day: e.day, time: e.time, end: e.end }; ui.event = null;
+  if (store.items.has(id)) store.set(id, p); else store.add({ ...p, text: e.name, project: '', size: 30, must: false, later: false, repeat: '', check: '', week: '', meeting: true, cal: true, src: 'calendar' }, id);
+  store.count('done'); toast('Done', () => store.set(id, { state: 'dropped' })); render();
+}
+const fromCalendar = (e, more = '') => (e.time ? `${e.time}–${e.end}` : 'All day') + ', from your calendar' + more;
+const calendarIcon = () => el('span', { className: 'cal-mark', title: 'From your calendar', role: 'img', ariaLabel: 'From your calendar' }, icon('calendar'));
 // Meetings hidden for good, by name: a meeting from two calendars is one line here too.
 function hiddenMeetings() {
   const by = new Map();
@@ -147,6 +156,7 @@ function skip(it) {
 const remove = it => (series(it) ? skip(it) : drop(it));
 // Unticking a repeat that was just finished takes the series back to that time.
 function reopen(it) {
+  if (it.cal) return change(it.id, { state: 'dropped' }, `Not done: ${label(it)}`, 'reopened');
   const s = it.src === 'repeat' && it.day && all().find(x => x.repeat && x.state === 'open' && x.text === it.text && x.area === it.area && x.lastDone === it.doneAt);
   if (!s) return reopenOne(it);
   const a = store.set(it.id, { state: 'dropped', src: 'undone' }), b = store.set(s.id, { day: it.day, lastDone: '' }); store.count('reopened');
@@ -300,7 +310,7 @@ function bump(it, dir) { // with the keyboard: Alt and an arrow
 }
 
 // --- rows ---
-const ICON = { hide: 'M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12 3.5 12M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M5 19 19 5', bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
+const ICON = { calendar: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4', hide: 'M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12 3.5 12M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M5 19 19 5', bin: 'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v5M13.8 11v5', plus: 'M12 5v14M5 12h14', up: 'M12 19V5.5M6 11.5l6-6 6 6', fold: 'M6 15l6-6 6 6', down: 'M12 5v13.5M6 12.5l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7.5' };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[n]); s.append(p); return s; };
 const tick = (it, r) => el('button', { className: 'tick', ariaLabel: 'Done: ' + it.name, onclick: () => { r().classList.add('done'); if (ui.edit === it.id) nextUp(it); else setEdit(); setTimeout(() => finish(it), 130); } });
 const bin = it => el('button', { className: 'bin', title: 'Delete', ariaLabel: 'Delete ' + it.name, onclick: () => { if (ui.edit === it.id) nextUp(it); else setEdit(); remove(it); } }, icon('bin'));
@@ -319,13 +329,18 @@ function row(it, opt = {}) {
   r.dataset.id = it.id; return r;
 }
 // A meeting from the calendar has nothing to tick. Tapping it shows how long it takes, and lets you hide it.
+// A tap on a meeting only tells more about it: it is changed in the calendar, not here.
+const eventName = (e, id, on) => el('button', { className: 'name', ariaExpanded: String(on), onclick: () => { saveName(); setEdit(); ui.event = on ? null : id; render(); } }, named(e, on && fromCalendar(e, '. Change it there.')));
 function eventRow(e) {
   const gone = e.day === today && e.time && (e.end || e.time) <= clock(), on = ui.event === e.id;
-  return el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) }, el('button', { className: 'name', ariaExpanded: String(on), onclick: () => { saveName(); setEdit(); ui.event = on ? null : e.id; render(); } }, named(e, on && (e.time ? `${e.time}–${e.end}, from your calendar` : 'All day, from your calendar'))),
-    on ? act('Hide', () => hideEvent(e)) : [el('span', { className: 'meta' }, e.time), el('button', { className: 'bin', title: 'Hide every time', ariaLabel: 'Hide ' + e.name, onclick: () => hideEvent(e) }, icon('hide'))]);
+  const r = el('div', { className: 'row event' + (gone ? ' gone' : '') + (on ? ' on' : ''), style: tint(e.area) },
+    el('button', { className: 'tick', ariaLabel: 'Done: ' + e.name, onclick: () => { saveName(); setEdit(); r.classList.add('done'); setTimeout(() => finishEvent(e), 130); } }),
+    eventName(e, e.id, on), on ? act('Hide', () => hideEvent(e)) : [el('span', { className: 'meta' }, calendarIcon(), e.time && '\u2002' + e.time), el('button', { className: 'bin', title: 'Hide every time', ariaLabel: 'Hide ' + e.name, onclick: () => hideEvent(e) }, icon('hide'))]);
+  return r;
 }
 // A finished task: its box is ticked, and unticking it opens the task again.
 const doneRow = (it, meta = '') => {
+  if (it.cal) return el('div', { className: 'row done event' }, untick(it), eventName(it, it.id, ui.event === it.id), el('span', { className: 'meta' }, calendarIcon(), meta && '\u2002' + meta), el('span', { className: 'bin none' }));
   if (ui.edit === it.id) return doneEditor(it);
   return el('div', { className: 'row done' }, untick(it), el('button', { className: 'name', onclick: () => open(it.id) }, named(it)), el('span', { className: 'meta' }, meta), bin(it));
 };
@@ -599,7 +614,7 @@ function history() {
   if (weeks.length > max) out.push(el('button', { className: 'fold', onclick: () => { ui.open.older = true; render(); } }, 'Show older'));
   if (!l.length) out.push(el('p', { className: 'small' }, 'Tasks you finish will show up here.'));
   // Deleted tasks can be put back for a month.
-  const when = x => x.t?.state || 0, gone = all().filter(x => x.state === 'dropped' && x.src !== 'undone' && shown(x) && when(x) > Date.now() - 2592e6).sort((a, b) => when(b) - when(a)), openGone = ui.open.gone;
+  const when = x => x.t?.state || 0, gone = all().filter(x => x.state === 'dropped' && x.src !== 'undone' && !x.cal && shown(x) && when(x) > Date.now() - 2592e6).sort((a, b) => when(b) - when(a)), openGone = ui.open.gone;
   if (gone.length) out.push(el('section', { className: 'deleted' }, el('button', { className: 'fold', ariaExpanded: String(!!openGone), onclick: () => { ui.open.gone = !openGone; render(); } }, openGone ? 'Hide deleted' : `Deleted (${gone.length})`),
     openGone && gone.map(x => el('div', { className: 'row' }, el('span', { className: 'name' }, named(x)), act('Put back', () => restore(x))))));
   return [el('div', { className: 'history' }, out)];

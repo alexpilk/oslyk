@@ -14,8 +14,8 @@ class Store {
     this.saveT = setTimeout(() => this.flush(), 60);
   }
   flush() { clearTimeout(this.saveT); this.write('items', [...this.items.values()]); this.write('sugg', [...this.sugg.values()]); this.write('dirty', [...this.dirty, ...(this.inFlight || [])]); this.write('usage', this.usage); this.write('cursor', this.cursor); this.write('events', this.events); this.write('can', this.can); this.write('settings', this.settings); }
-  add(o) {
-    const now = Date.now(), id = now.toString(36) + Math.random().toString(36).slice(2, 7);
+  add(o, own) {
+    const now = Date.now(), id = own || now.toString(36) + Math.random().toString(36).slice(2, 7);
     const it = { ...o, id, created: now, t: {} };
     this.items.set(id, it); this.dirty.add(id); this.save(); this.push(); return it;
   }
