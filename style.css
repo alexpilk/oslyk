@@ -49,10 +49,19 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .about{margin:8px 0 0}.fold+.rename{margin-left:18px}.deleted .row{min-height:48px}.deleted .act{min-height:38px;font-size:14px;margin-left:10px;white-space:nowrap}
 .cats{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .cat{min-height:38px;padding:0 12px;font-size:14px;border-radius:10px;background:light-dark(oklch(94% calc(.045*var(--k)) var(--h)),oklch(33% calc(.045*var(--k)) var(--h)));color:light-dark(oklch(38% calc(.1*var(--k)) var(--h)),oklch(90% calc(.06*var(--k)) var(--h)))}
-.edit{scroll-margin:64px 0 88px}body:has(.edit) #plus{display:none}body:has(.edit) #toast{bottom:calc(14px + env(safe-area-inset-bottom))}
+.edit{scroll-margin:64px 0 88px}body:has(.edit) #plus{display:none}body:has(.edit,.quick) #toast{bottom:calc(var(--kb,0px) + 14px + env(safe-area-inset-bottom))}body:has(.quick) #plus{display:none}
 .set{align-items:center;gap:8px}.when{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 4px 0 13px;border-radius:10px;background:var(--fill);font-size:14px;font-weight:500}.when input{appearance:none;-webkit-appearance:none;border:0;background:none;width:118px;height:40px;padding:0;margin:0;font-size:16px;text-align:left}
 .area-pick{min-height:40px;border:0;border-radius:10px;padding:0 10px;background:var(--fill);font-size:16px;flex:1 1 150px;max-width:220px}
 .foot{align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.foot .small{flex:1}.edit.done #name{color:var(--dim)}
+.shut{flex:none;width:44px;height:44px;margin-right:-8px;display:grid;place-items:center;color:var(--dim)}.foot .bin{margin:0 auto 0 -11px}
+/* adding straight into a section */
+@media(max-width:639px){.toggle{white-space:nowrap}.toggle .n{overflow:hidden;text-overflow:ellipsis}}
+.plus-here{flex:none;width:44px;height:44px;margin:-12px -11px -12px auto;align-self:center;display:grid;place-items:center;color:var(--dim)}.plus-here:hover{color:inherit}
+.area h2 .plus-here{margin:0 -8px 0 0}h3{display:flex;align-items:center;gap:4px}.project h3{min-height:34px}.project h3 .plus-here{margin-right:-8px}
+.quick input{flex:1;border:0;outline:0;background:none;padding:9px 0;font-size:17px;border-bottom:1.5px solid var(--dim);border-radius:0}.quick input::placeholder{color:var(--dim);opacity:1}.quick .tick::before{border-style:dashed}.quick .tick:hover::before{background:none}
+.quick-go{flex:none;width:40px;height:40px;margin-left:8px;display:grid;place-items:center;border-radius:12px;background:#222b34;color:#ffd25c}
+@media(hover:hover){.plus-here{opacity:0}.day:hover .plus-here,.area h2:hover .plus-here,.project:hover .plus-here,.plus-here:focus-visible{opacity:1}}
+@media(hover:none){body{cursor:pointer}body:has(.edit,.quick) main{padding-bottom:60vh}} /* an iPhone reports taps on plain ground only where the cursor is a pointer */
 .cat.guess{font-weight:600;box-shadow:inset 0 0 0 2px currentColor}
 
 .name small,.line small{display:block;font-size:13px;color:var(--dim);font-weight:350}.line small a{color:inherit;margin-left:4px}
@@ -86,6 +95,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 
 .past-days{display:flex;align-items:center;gap:8px;width:100%;padding:0 20px;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink)}.past-days span{color:var(--dim);font-weight:350}
 .by{padding:12px 0 2px}.by .n{font-weight:350}
+@media(min-width:1000px){.day:not(.any) h2{position:relative}.day:not(.any) .plus-here{position:absolute;right:4px;top:-1px;margin:0}}
 /* On a phone the name of the day stands above its tasks, so that they get the whole width. */
 @media(max-width:999px){.day{display:block;padding:4px 20px 8px}.day h2,.any h2{display:flex;align-items:baseline;gap:6px;max-width:none;min-height:0;padding:8px 0 2px;font-size:16px;font-weight:600;color:var(--ink)}.day h2 b{font-size:16px}.past h2,.past h2 b{color:var(--dim)}.past-days{min-height:48px}}
 @media(min-width:1000px){.past-days{padding-inline:48px}}
