@@ -157,6 +157,21 @@ function skip(it) {
   toast(`Skipped once: ${label(it)}`, () => before && store.set(it.id, before), ['Delete all', () => { if (before) store.set(it.id, before); drop(it); }]); render();
 }
 const remove = it => (series(it) ? skip(it) : drop(it));
+// A task whose event you deleted in the calendar goes here too, and one time of a repeat is skipped. The script only marks these. Undo brings the event back as well.
+function calendarDeletes() {
+  if (document.hidden) return; const back = [], names = [], often = [];
+  for (const it of all()) {
+    if (it.state !== 'open' || !it.nocal || !it.gone || it.id === ui.edit) continue;
+    const t = it.t || {}, newer = Math.max(t.day || 0, t.time || 0) > (t.nocal || 0) && (it.day || !it.from); // given another time since, and not just moved on by a new day
+    if (newer) { store.set(it.id, { gone: '' }); continue; }
+    const again = { state: 'open', day: it.day, time: it.time || '', gone: '', nocal: false };
+    if (series(it)) { store.set(it.id, { day: C.nextDue(it, today), week: '', missed: 0, gone: '', nocal: false }); often.push(it); } else store.set(it.id, { state: 'dropped', gone: '' });
+    back.push(() => store.set(it.id, again)); names.push(shown(it) ? label(it) : 'a work task');
+  }
+  if (!names.length) return;
+  const undoAll = () => back.forEach(f => f()), one = names.length === 1;
+  toast(`${one && often.length ? 'Skipped once' : 'Deleted'}, as in your calendar: ${one ? names[0] : names.length + ' tasks'}`, undoAll, one && often.length && ['Delete all', () => { undoAll(); drop(store.items.get(often[0].id)); }]);
+}
 // Unticking a repeat that was just finished takes the series back to that time.
 function reopen(it) {
   if (it.cal) return change(it.id, { state: 'dropped' }, `Not done: ${label(it)}`);
@@ -168,7 +183,7 @@ function reopen(it) {
 const reopenOne = it => change(it.id, { state: 'open', doneAt: '', day: '', time: '', later: false, must: !!it.must && !it.later, pri: '', week: C.monday(today), fresh: false }, `${label(it)} is open again`);
 function restore(it) {
   const state = it.doneAt ? 'done' : it.check ? 'waiting' : 'open', old = state === 'open' && it.day && it.day < today && !it.repeat;
-  change(it.id, { state, ...(old ? { day: '', time: '', from: it.from || it.day } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`);
+  change(it.id, { state, ...(it.nocal ? { nocal: false } : {}), ...(old ? { day: '', time: '', from: it.from || it.day } : {}), ...(state === 'open' && !it.later ? { week: C.monday(today) } : {}) }, `${label(it)} is back`);
 }
 // Give a task a day, or '' for some time this week. A task from the dump brings up the next one, so the dump can be sorted in one go.
 function plan(it, day, extra = {}) {
@@ -455,7 +470,7 @@ function week() {
   const wk = C.monday(today), wide = innerWidth >= 1000, waiting = dump(laid()), now = el('div', { className: 'now' });
   now.append(...start(), el('section', { className: 'dump' }, el('h2', {}, waiting.length ? 'To sort' : 'Nothing to sort', waiting.length > 0 && el('span', { className: 'n' }, String(waiting.length)),
     waiting.length > 1 && el('button', { className: 'fold', title: 'Move them all to Someday in Plan, each in the category it was given', onclick: () => { saveName(); setEdit(); const b = waiting.map(x => [x.id, store.set(x.id, down(x))]); toast(`Moved ${b.length} tasks to Someday`, () => b.forEach(([id, p]) => p && store.set(id, p))); render(); } }, 'All to Someday')),
-    foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions(), ...lost());
+    foldList('dump', waiting, wide ? 6 : 4, x => row(x, { meta: '' }))), ...suggestions());
   // Tasks for this week without a day come right after the ones to sort: in the panel on a wide screen, above the days on a phone.
   const any = anyDay(laid()), anyRow = x => row(x, { meta: x.day ? niceDate(x.day) : '' }), s = el('section', { className: 'day any' }, el('h2', {}, 'Any day', wide && any.length > 0 && el('span', { className: 'n' }, String(any.length)), plusHere('any', 'Any day', { any: true })), el('div', { className: 'tasks' }, quickRow('any'), grouped() ? byArea(any, anyRow) : foldList('any', any, anyMax(), anyRow), !any.length && el('p', { className: 'small' }, 'Tasks for this week without a day stand here. Move them up from Plan with ↑.'))); s.dataset.drop = 'any';
   const follow = followUps(wide); if (wide) now.append(s, follow, el('div', { className: 'load' }, el('img', { src: 'donkey.webp', alt: '', width: 440, height: 560 })));
@@ -525,7 +540,6 @@ async function askClaude() {
   stop('Nothing new from Claude so far');
 }
 // Tasks whose event was deleted in the calendar. Nothing is dropped without asking.
-const lost = () => all().filter(x => live(x) && x.nocal && x.gone).slice(0, 3).map(it => el('div', { className: 'card' }, el('h2', {}, label(it)), el('p', { className: 'small', style: 'margin:0' }, 'You deleted this one in your calendar.'), el('div', { className: 'acts' }, act('Delete the task', () => change(it.id, { state: 'dropped', gone: '' }, `Deleted ${label(it)}`)), act('Keep it', () => change(it.id, { gone: '' }, 'Kept, without a reminder')))));
 // One repeat at a time that keeps being missed.
 function stuck() {
   const out = [], it = all().filter(inWeek).find(x => x.repeat && (x.missed || 0) >= C.patience(x));
@@ -809,12 +823,12 @@ addEventListener('keydown', e => {
   if (dlg.open || e.metaKey || ((e.ctrlKey || e.altKey) && !special)) { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && undo && document.activeElement !== input) { e.preventDefault(); doUndo(); } return; }
   if (e.key === 'Escape') adding(false); else if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { if (e.key === '/') { e.preventDefault(); adding(true); } else if (/^[\p{L}\p{N}]$/u.test(e.key)) adding(true); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } newDay(); render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { store.flush(); return; } newDay(); calendarDeletes(); render(); });
 matchMedia('(min-width:1000px)').addEventListener('change', () => render());
 addEventListener('pagehide', () => store.flush());
 setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 60000);
 
 newDay(); render(); toToday();
 { const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
-let rolled = false; const oldChange = store.onChange; store.onChange = () => { if (store.loaded && !rolled) { rolled = true; newDay(); } oldChange(); };
+let rolled = false; const oldChange = store.onChange; store.onChange = () => { if (store.loaded && !rolled) { rolled = true; newDay(); } calendarDeletes(); oldChange(); };
 }
