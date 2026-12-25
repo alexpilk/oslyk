@@ -65,7 +65,7 @@ class Store {
 // The script attached to the Google Sheet. The address and key are typed once per device.
 function sheetRemote(store, url, key) {
   const call = async body => {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key, ...body }) });
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key, ...body }), signal: globalThis.AbortSignal?.timeout?.(90000) }); // a request cut off by sleep must not block the next ones
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'refused'); return j;
   };
   const onCalendar = x => x.time || x.repeat === 'yearly' || Math.max(x.t?.time || 0, x.t?.day || 0) > Date.now() - 300000;
@@ -82,10 +82,10 @@ function sheetRemote(store, url, key) {
       if (store.calendarBusy || Date.now() - (store.calendarAt || 0) < 120000) return;
       store.calendarBusy = true; store.calendarAt = Date.now();
       try {
-        const j = await call({ action: 'calendar', app: location.origin + location.pathname }); store.calendarError = j.failed ? 'Some calendars didn’t answer.' : '';
+        const j = await call({ action: 'calendar', app: location.origin + location.pathname }); store.calendarError = j.failed ? 'Some calendars didn’t answer.' : ''; const was = store.calendarFails >= 3; store.calendarFails = 0; if (was) store.onChange();
         if (!j.off && JSON.stringify(j.events) !== JSON.stringify(store.events)) { store.events = j.events; store.save(); store.onChange(); }
         if (j.changed) store.push(0);
-      } catch (e) { store.calendarError = String(e?.message || ''); }
+      } catch (e) { store.calendarError = String(e?.message || ''); if (globalThis.navigator?.onLine !== false && (store.calendarFails = (store.calendarFails || 0) + 1) === 3) store.onChange(); }
       store.calendarBusy = false; if (!store.calendarAt) store.push(0);
     },
     calendars: () => call({ action: 'calendars' }).then(j => j.calendars),
