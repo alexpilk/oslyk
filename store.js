@@ -5,7 +5,7 @@ class Store {
     for (const k of ['usage', 'device']) localStorage.removeItem('tasks.' + k); // counted by older versions
     for (const it of this.read('items') || []) this.items.set(it.id, it);
     for (const s of this.read('sugg') || []) this.sugg.set(s.id, s);
-    this.dirty = new Set(this.read('dirty') || []); this.cursor = this.read('cursor') || 0; this.events = this.read('events') || []; this.can = this.read('can') || {}; this.settings = this.read('settings') || []; this.config = this.read('config') || []; Core.configure(this.config);
+    this.dirty = new Set(this.read('dirty') || []); this.cursor = this.read('cursor') || 0; this.events = this.read('events') || []; this.can = this.read('can') || {}; this.settings = this.read('settings') || []; this.checks = this.read('checks') || []; this.looked = this.read('looked') || {}; this.config = this.read('config') || []; Core.configure(this.config);
   }
   read(k) { try { return JSON.parse(localStorage.getItem('tasks.' + k)); } catch { return null; } }
   write(k, v) { try { localStorage.setItem('tasks.' + k, JSON.stringify(v)); return true; } catch { this.full = true; return false; } }
@@ -13,7 +13,7 @@ class Store {
     clearTimeout(this.saveT);
     this.saveT = setTimeout(() => this.flush(), 60);
   }
-  flush() { clearTimeout(this.saveT); this.write('items', [...this.items.values()]); this.write('sugg', [...this.sugg.values()]); this.write('dirty', [...this.dirty, ...(this.inFlight || [])]); this.write('cursor', this.cursor); this.write('events', this.events); this.write('can', this.can); this.write('settings', this.settings); }
+  flush() { clearTimeout(this.saveT); this.write('items', [...this.items.values()]); this.write('sugg', [...this.sugg.values()]); this.write('dirty', [...this.dirty, ...(this.inFlight || [])]); this.write('cursor', this.cursor); this.write('events', this.events); this.write('can', this.can); this.write('settings', this.settings); this.write('checks', this.checks); this.write('looked', this.looked); }
   add(o, own) {
     const now = Date.now(), id = own || now.toString(36) + Math.random().toString(36).slice(2, 7);
     const it = { ...o, id, created: now, t: {} };
@@ -72,7 +72,7 @@ function sheetRemote(store, url, key) {
   const remote = {
     async sync(items) {
       const settings = store.settings, j = await call({ action: 'sync', since: store.cursor, items, config: store.config, settings });
-      store.settings = store.settings.filter(s => !settings.includes(s)); store.can = j.can || {};
+      store.settings = store.settings.filter(s => !settings.includes(s)); store.can = j.can || {}; store.checks = j.checks || []; store.looked = j.looked || {};
       store.cursor = j.cursor; store.loaded = true; store.take(j.items); store.takeSugg(j.suggestions || []); store.setConfig(j.config); store.error = ''; store.save(); store.onChange();
       if (items.some(onCalendar)) store.calendarAt = 0;
       if (store.can.calendar) remote.calendar();
@@ -89,8 +89,8 @@ function sheetRemote(store, url, key) {
       store.calendarBusy = false; if (!store.calendarAt) store.push(0);
     },
     calendars: () => call({ action: 'calendars' }).then(j => j.calendars),
-    connectClaude: (url, token) => call({ action: 'claude', url, token }).then(() => { store.can = { ...store.can, claude: true }; store.save(); }),
-    ask: () => call({ action: 'ask' }),
+    connectClaude: (url, token, job) => call({ action: 'claude', url, token, job }).then(() => { store.can = { ...store.can, [job === 'follow' ? 'follow' : 'claude']: true }; store.save(); }),
+    ask: job => call({ action: 'ask', job }),
     suggestion: s => call({ action: 'suggestion', id: s.id, state: s.state }),
   };
   const poll = () => { if (!document.hidden) store.push(0); };

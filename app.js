@@ -24,7 +24,9 @@ const readSigns = () => { signs = new Map(all().filter(x => x.state === 'area' &
 const emo = it => (it.tag && C.TAGS[it.tag]) || signs.get(it.area || 'Other') || EMOJI[it.area || 'Other'] || '🏷️';
 const label = it => emo(it) + ' ' + it.name;
 const named = (it, sub) => [el('span', { className: 'emo', ariaHidden: 'true' }, emo(it)), el('span', {}, it.name, sub && el('small', {}, sub))];
-const size = it => it.size === 30 ? '' : C.SIZE_LABEL[it.size] || ''; // half an hour is the default, so it says nothing
+// How long a task takes stands at the end of its row, and is changed in the opened task. A meeting has its own times, and a follow-up is nothing to do.
+const takes = it => (it.state === 'open' && !it.meeting ? C.SIZE_SHORT[it.size || 30] || '' : '');
+const sizePick = (value, on, props = {}) => el('select', { className: 'size-pick', ariaLabel: 'How long it takes', onchange: e => { const v = +e.target.value; e.target.blur(); on(v); }, ...props }, C.SIZES.map(n => el('option', { value: n, selected: n === (value || 30) }, C.SIZE_LABEL[n])));
 // Every area has a colour. The usual ones are fixed, and any other area gets one from its name, the same on every device.
 const HUE = { Work: 250, Home: 155, Errands: 60, Money: 195, Health: 22, Music: 300, 'Video & posts': 345, Fun: 110 };
 const tint = a => { if (!a || a === 'Other') return '--h:250;--k:.15'; let h = 7; for (const c of a) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `--h:${HUE[a] ?? h % 360};--k:1`; };
@@ -266,7 +268,7 @@ function guess() {
   const typed = v.trim().replace(C.codeStart(), ''), many = list.length > 1; // one line on several weekdays
   show([o.name !== typed && `“${o.name}”`, emo(o) + ' ' + o.area, o.must && 'must',
     many ? `every ${list.map(x => dayName(x.day)).join(', ')} ${o.time}`.trim() : o.state === 'waiting' ? 'follow-up, check ' + niceDate(o.check) : o.later && !o.must ? 'someday' : o.day ? `${dayName(o.day)} ${niceDate(o.day)} ${o.time}`.trim() : 'this week',
-    !many && (o.every > 1 ? repeats(o) : o.repeat), !o.meeting && size(o)].filter(Boolean).join(' · '));
+    !many && (o.every > 1 ? repeats(o) : o.repeat), !o.meeting && o.state !== 'waiting' && C.SIZE_LABEL[o.size]].filter(Boolean).join(' · '));
 }
 // The box stays out of the way until it is asked for: the + button, or on a computer any letter. It closes when it is left empty.
 // Text left over from last time comes back selected, so typing replaces it.
@@ -364,7 +366,7 @@ function row(it, opt = {}) {
   const sub = [opt.sub, carriedText(it)].filter(Boolean).join(' · ');
   const meta = opt.meta ?? (it.state === 'waiting' ? checkText(it) : it.time || '');
   const r = el('div', { className: 'row' + (isMust(it) ? ' must' : '') + (opt.cls ? ' ' + opt.cls : '') + (ui.lit?.has(it.id) ? ' lit' : ''), style: tint(it.area) }, tick(it, () => r),
-    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it, sub)), el('span', { className: 'meta' }, meta), arrows(it), bin(it));
+    el('button', { className: 'name', onclick: () => open(it.id), onkeydown: e => { if (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bump(it, e.key === 'ArrowUp' ? -1 : 1); } } }, named(it, sub)), el('span', { className: 'meta' }, meta, takes(it) && meta && ' · ', takes(it) && el('span', { className: 'takes', title: 'Takes ' + C.SIZE_LABEL[it.size || 30] }, takes(it))), arrows(it), bin(it));
   r.dataset.id = it.id; return r;
 }
 // A meeting from the calendar has nothing to tick. Tapping it shows how long it takes, and lets you hide it.
@@ -410,6 +412,7 @@ const asFollow = check => ({ state: 'waiting', check, day: '', time: '', week: '
 const checkText = it => (!it.check ? '' : due(it) ? 'check today' : 'check ' + niceDate(it.check));
 const questions = id => [...store.sugg.values()].filter(s => s.ask && s.item === id && s.state === 'new');
 const asks = it => (it.how || it.nocheck ? null : questions(it.id)[0]);
+const newsOn = it => [...store.sugg.values()].filter(s => s.news && s.item === it.id && s.state === 'new');
 // An explanation, or “leave it alone”, also settles what Claude asked about that task.
 function tell(id, patch, text) {
   const b = store.set(id, patch), open = questions(id); if (!b) return; open.forEach(s => store.setSugg(s.id, 'accepted')); if (ui.how) delete ui.how[id];
@@ -425,13 +428,25 @@ const HOW = 'What is it, and how can it be checked? e.g. “Refund for my headph
 const howBox = (it, props) => { ui.how = ui.how || {}; return el('textarea', { className: 'how', rows: 3, placeholder: HOW, ariaLabel: 'How to check ' + it.name, value: ui.how[it.id] ?? (it.how || ''), 'data-id': it.id, oninput: e => { ui.how[it.id] = e.target.value; }, ...props }); };
 const redraw = () => setTimeout(render, 250); // later, so that the tap that left it still lands
 const toFollow = it => change(it.id, asFollow(C.addDays(today, 7)), `Moved to Follow-ups: ${label(it)}`);
+const atTime = iso => { const d = new Date(iso), day = C.iso(d), t = d.toTimeString().slice(0, 5).replace(/^0/, ''); return (day === today ? 'today' : day === C.addDays(today, -1) ? 'yesterday' : niceDate(day)) + ' at ' + t; };
+// What Claude knows about a follow-up, right under it: news to answer, a question, or when it last looked and what it found.
 function followRow(it) {
-  const ask = asks(it); return row(it, { cls: due(it) ? 'due' : '', sub: ask ? 'Claude asks: ' + ask.ask : it.news || (it.nocheck ? 'Claude leaves it alone' : '') });
+  const ask = ui.edit !== it.id && asks(it), news = newsOn(it), seen = store.checks.find(c => c.item === it.id), quiet = isWork(it) ? 'Claude doesn’t look into work' : it.nocheck ? 'Claude leaves it alone' : '';
+  const lines = quiet ? [quiet] : [it.news, seen ? `Checked ${atTime(seen.at)}: ${seen.found}` : store.can.checks && 'Not checked yet'].filter(Boolean);
+  return el('div', { className: 'follow-up' }, row(it, { cls: due(it) ? 'due' : '' }), el('div', { className: 'from-claude' },
+    news.map(s => el('div', { className: 'told' }, el('p', {}, el('b', {}, 'News: '), s.news, noteOf(s)), el('div', { className: 'pair' }, act('Done', () => settleNews(s, { state: 'done', doneAt: today }, 'Done')), act('This week', () => settleNews(s, { news: s.news, state: 'open', check: '', later: false, week: C.monday(today) }, `This week: ${label(it)}`)), act('Keep waiting', () => settleNews(s, { news: s.news }, 'Still in Follow-ups'))))),
+    ask && el('div', { className: 'told' }, el('p', {}, el('b', {}, 'Claude asks: '), ask.ask), el('div', { className: 'pair' }, act('Answer', e => { e.stopPropagation(); open(it.id); $('how')?.focus(); }), act('Don’t check it', () => leaveAlone(it)))),
+    lines.map(t => el('p', { className: 'small' }, t))));
 }
 function followUps(wide) {
-  const l = follows(laid()), n = l.filter(due).length, open = ui.open.follow ?? wide;
-  return el('section', { className: 'follow' }, el('h2', {}, el('button', { className: 'toggle', ariaExpanded: String(open), onclick: () => { ui.open.follow = !open; render(); } }, 'Follow-ups', el('span', { className: 'n' }, [l.length || '', n && `${n} to check`].filter(Boolean).join(' · '))), plusHere('follow', 'Follow-ups', { follow: true })),
-    quickRow('follow'), open && foldList('follows', l, 8, followRow), open && !l.length && el('p', { className: 'small' }, 'Things you wait for, such as a refund. Claude looks for news in your email.'));
+  const calls = x => newsOn(x).length + !!asks(x), l = follows(laid()).sort((a, b) => !!calls(b) - !!calls(a)), n = l.filter(due).length, news = l.filter(x => newsOn(x).length).length, asked = l.filter(asks).length, open = ui.open.follow ?? (wide || news + asked > 0);
+  return el('section', { className: 'follow' }, el('h2', {}, el('button', { className: 'toggle', ariaExpanded: String(open), onclick: () => { ui.open.follow = !open; render(); } }, 'Follow-ups', el('span', { className: 'n' }, [l.length || '', news && `${news} with news`, asked && `${asked} question${asked > 1 ? 's' : ''}`, !news && !asked && n && `${n} to check`].filter(Boolean).join(' · '))), plusHere('follow', 'Follow-ups', { follow: true })),
+    quickRow('follow'), open && foldList('follows', l, 8, followRow), open && !l.length && el('p', { className: 'small' }, 'Things you wait for, such as a refund. Claude looks for news in your email.'), open && l.length > 0 && followFoot());
+}
+function followFoot() {
+  if (ui.asking === 'follow') return el('p', { className: 'small foot-note', role: 'status' }, 'Claude is checking your email. This takes a minute or so.');
+  if (store.loaded && !store.can.checks) return el('p', { className: 'small foot-note' }, 'The app can’t show what Claude checked yet. ', el('button', { className: 'link', type: 'button', onclick: () => updateScript('Then every follow-up shows when Claude last checked it and what it found.') }, 'Update the script'));
+  return el('p', { className: 'small foot-note' }, store.looked.follow && `Claude last checked ${atTime(store.looked.follow)}. `, store.can.follow && el('button', { className: 'link', type: 'button', onclick: () => askClaude('follow') }, 'Check now'));
 }
 // The part of an opened follow-up that is about Claude.
 function howPart(it, now) {
@@ -461,8 +476,9 @@ function editor(it) {
     !waiting && ladder(it, isMust(it) || !(it.fresh || isAhead(it)) ? stepOf(it) : '', s => setStep(now(), s)),
     ...(waiting ? [howPart(it, now)].flat() : []),
     el('div', { className: 'picks set' }, !waiting && el('label', { className: 'when' }, 'Time', el('input', { id: 'when', type: 'time', value: it.time || '', 'data-id': it.id, onblur: () => { saveTime(); setTimeout(() => { if (ui.edit === it.id) render(); }, 250); } })), // later, so that the tap that left it still lands
-      !waiting && (series(it) ? act('Skip once', () => toPlan(now())) : !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up')),
-      !sorting && areaPick(it, now)),
+      !waiting && el('label', { className: 'when' }, 'Takes', sizePick(it.size, n => { const x = now(); change(x.id, { size: n }, `Takes ${C.SIZE_LABEL[n]}: ${label(x)}`); })),
+      !sorting && areaPick(it, now),
+      !waiting && (series(it) ? act('Skip once', () => toPlan(now())) : !it.meeting && el('button', { className: 'act', title: 'Nothing to do, only to look at again', onclick: () => toFollow(now()) }, 'Follow-up'))),
     sorting && el('div', { className: 'picks cats', role: 'group', ariaLabel: 'Category' }, areas().map(a => el('button', { className: 'cat' + (a === it.area ? ' guess' : ''), ariaPressed: String(a === it.area), style: tint(a), onclick: () => setArea(now(), a) }, emo({ area: a }) + ' ' + a)), el('button', { className: 'cat', style: tint(''), onclick: () => { now(); newArea(n => setArea(now(), n)); } }, '+ New')),
     el('div', { className: 'picks foot' }, bin(it), el('span', { className: 'small' }, [day && !daysFrom(today, 7).includes(day) && dayText(day), repeats(it)].filter(Boolean).join(' · ')), act('More…', () => { now(); setEdit(); render(); edit(it.id); }),
       act(next ? 'Next' : 'Done', () => { const x = now(); if (next) { nextUp(x); render(); } else close(); }, 'main')));
@@ -511,18 +527,36 @@ function week() {
   const past = finished > 0 && el('button', { className: 'fold past-days', ariaExpanded: String(openPast), onclick: () => { ui.open.past = !openPast; render(); } }, before.length > 1 ? `${dayName(before[0])} – ${dayName(before.at(-1))}` : dayName(before[0]), el('span', {}, `${finished} done`));
   return [now, el('div', { className: 'week' }, !wide && s, !wide && follow, past, openPast && before.map(day), daysFrom(today, 7 - before.length).map(day), el('button', { className: 'fold next', ariaExpanded: String(!!openNext), onclick: () => { ui.open.next = !openNext; render(); } }, openNext ? 'Hide next week' : 'Next week' + (n ? ` (${n})` : '')), openNext && next.map(day))];
 }
-const kindText = s => { const it = store.items.get(s.item), p = []; if (s.ask) return `“${it?.name}”: ${s.ask}`; if (s.news) return `News on “${it?.name}”: ${s.news}`; if (s.dup) return `Same task twice: drop “${it?.name}”, keep “${store.items.get(s.dup)?.name}”`; if (s.set?.name) p.push(`“${it ? it.name : ''}” → ${s.set.name}`); else if (it) p.push(label(it)); if (s.set?.size) p.push(C.SIZE_LABEL[s.set.size]); if (s.set?.day) p.push(`${dayName(s.set.day)} ${niceDate(s.set.day)}${s.set.time ? ' at ' + s.set.time : ''}`); if (s.set?.must) p.push('must'); if (s.set?.area) p.push(s.set.area); if (s.add) p.push((it ? 'start with: ' : '') + s.add.join(', ')); return p.join(' · '); };
+// A suggestion says which task it is about, what is there now and what it would become. A category or a duration can be changed before it is accepted.
+const picksFor = s => ({ ...s.set, ...ui.pick?.[s.id] });
+const pickFor = (s, k, v) => { ui.pick = { ...ui.pick, [s.id]: { ...ui.pick?.[s.id], [k]: v } }; };
+function changesOf(s) {
+  const it = store.items.get(s.item), set = picksFor(s), out = [], add = (what, was, to) => out.push(el('div', { className: 'change' }, el('span', { className: 'what' }, what), was && el('span', { className: 'was' }, was), was && el('span', { className: 'to', role: 'img', ariaLabel: 'becomes' }, '→'), to)), b = t => el('b', {}, t);
+  if (s.dup) add('Same task twice', '', el('span', {}, 'Delete this one, keep ', b(`“${store.items.get(s.dup)?.name}”`)));
+  if (set.name) add('New name', '', b(set.name));
+  if (set.area) add('Category', emo({ area: it.area, tag: it.tag }) + ' ' + it.area, el('select', { className: 'area-pick', ariaLabel: 'Category for ' + it.name, onchange: e => pickFor(s, 'area', e.target.value) }, [...new Set([...areas(), set.area])].map(a => el('option', { value: a, selected: a === set.area }, emo({ area: a }) + ' ' + a))));
+  if (set.size) add('Takes', C.SIZE_LABEL[it.size || 30], sizePick(set.size, n => pickFor(s, 'size', n), { ariaLabel: 'How long it takes: ' + it.name }));
+  if (set.must) add('Importance', STEP[stepOf(it)], b(STEP.must));
+  if (set.day) add('Day', it.day ? dayText(it.day) : 'none', b(`${dayName(set.day)} ${niceDate(set.day)}${set.time ? ' at ' + set.time : ''}`));
+  return out;
+}
+function suggestionLine(s) {
+  const it = store.items.get(s.item);
+  return el('div', { className: 'line' }, el('div', { className: 'about-task' }, el('div', { className: 'title' }, it ? label(it) : 'New task: ' + s.add.join(', ')), it && changesOf(s)),
+    el('div', { className: 'answer' }, noteOf(s) || '', act(it ? 'Accept' : 'Add', () => accept([s])), act('No', () => { store.setSugg(s.id, 'dismissed'); render(); })));
+}
+// Claude no longer splits tasks. What is left of that in the sheet is put away, and so is what you already did yourself.
+const stale = s => { const it = s.item && store.items.get(s.item); return s.state === 'new' && !!it && (!!s.add || !!s.set && Object.keys(s.set).every(k => (it[k] ?? '') === s.set[k])); };
+const putAway = () => { if (store.loaded) [...store.sugg.values()].filter(stale).forEach(s => store.setSugg(s.id, 'dismissed')); };
 function accept(list) {
   const backs = [];
   for (const s of list) {
     const it = store.items.get(s.item), wk = C.monday(today);
-    if (it && s.set) { const allow = {}; for (const k of ['name', 'size', 'must', 'area', 'check', 'day', 'time']) if (k in s.set) allow[k] = s.set[k]; if (it.later && (allow.must || allow.day)) Object.assign(allow, { must: !!allow.must, later: false, pri: '', from: '', carried: 0, week: wk }); if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
-    if (it && s.news) { const b = store.set(it.id, { state: 'open', check: '', later: false, week: wk }); if (b) backs.push(() => store.set(it.id, b)); }
+    if (it && s.set) { const allow = {}, set = picksFor(s); for (const k of ['name', 'size', 'must', 'area', 'check', 'day', 'time']) if (k in set) allow[k] = set[k]; if (allow.area && allow.area !== 'Work') allow.tag = ''; if (it.later && (allow.must || allow.day)) Object.assign(allow, { must: !!allow.must, later: false, pri: '', from: '', carried: 0, week: wk }); if (allow.day) Object.assign(allow, { later: false, fresh: false, week: C.monday(allow.day) }); const b = store.set(it.id, allow); if (b) backs.push(() => store.set(it.id, b)); }
     if (it && s.dup) { const b = store.set(it.id, { state: 'dropped', dupOf: s.dup }); if (b) backs.push(() => store.set(it.id, b)); }
-    if (s.add) {
-      const made = s.add.map((t, i) => { const o = parseOne(t); return store.add({ ...o, area: it ? it.area : o.area, tag: it ? it.tag : o.tag, must: !(i > 0 && it) && (!!o.must || (!!it && isMust(it))), later: i > 0 && !!it, week: i > 0 && it ? '' : wk, fresh: !it && !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
+    if (s.add && !it) {
+      const made = s.add.map(t => { const o = parseOne(t); return store.add({ ...o, week: wk, fresh: !o.day && !o.later && !o.meeting && o.state === 'open', src: 'claude' }); });
       backs.push(() => made.forEach(m => store.set(m.id, { state: 'dropped' })));
-      if (it) { const b = store.set(it.id, { state: 'done', split: true, doneAt: today }); if (b) backs.push(() => store.set(it.id, b)); }
     }
     store.setSugg(s.id, 'accepted'); backs.push(() => store.setSugg(s.id, 'new'));
   }
@@ -533,22 +567,16 @@ function settleNews(s, patch, text) {
   const b = store.set(s.item, patch); store.setSugg(s.id, 'accepted');
   toast(text, () => { if (b) store.set(s.item, b); store.setSugg(s.id, 'new'); }); render();
 }
-// A question about a follow-up, answered right here.
-function questionLine(s) {
-  const it = store.items.get(s.item), save = () => { const v = box.value.trim(); if (!v) return box.focus(); box.blur(); tell(it.id, { how: v, nocheck: false }, 'Saved for Claude’s next look'); render(); };
-  const box = howBox(it, { onblur: redraw, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); box.blur(); } } });
-  return el('div', { className: 'line ask-line' }, el('span', {}, kindText(s), noteOf(s)), box, el('div', { className: 'pair' }, act('Don’t check it', () => leaveAlone(it)), act('Save', save, 'main')));
-}
+// Only what tidies the list, and new tasks found in your email. What Claude has to say about a follow-up stands with that follow-up.
 function suggestions() {
-  const out = [], s = [...store.sugg.values()].filter(x => { const it = store.items.get(x.item); return x.state === 'new' && (x.item ? it && (x.ask ? it.state === 'waiting' && asks(it) === x : it.state === 'open' || x.news && it.state === 'waiting') && shown(it) : !(ui.hide && (x.add || []).some(t => C.parse(String(t), today).area === 'Work'))); });
+  const out = [], s = [...store.sugg.values()].filter(x => { const it = store.items.get(x.item); return x.state === 'new' && !x.ask && !x.news && !stale(x) && (x.item ? it && it.state === 'open' && shown(it) : x.add && !(ui.hide && x.add.some(t => C.parse(String(t), today).area === 'Work'))); });
   if (s.length) {
-    const open = ui.open.sugg, q = s.filter(x => x.ask).length, m = s.length - q, easy = s.filter(x => !x.ask && !x.news), count = (n, w) => n > 0 && `${n} ${w}${n > 1 ? 's' : ''}`;
-    const c = el('div', { className: 'card sugg' + (open ? ' open' : '') }, el('h2', {}, [count(m, 'suggestion'), count(q, 'question')].filter(Boolean).join(', ') + ' from Claude'));
-    if (open) c.append(...s.map(x => x.ask ? questionLine(x) : el('div', { className: 'line' }, el('span', {}, kindText(x), noteOf(x)), el('div', { className: 'pair' }, x.news ? [act('Done', () => settleNews(x, { state: 'done', doneAt: today }, 'Done')), act('This week', () => accept([x])), act('Keep', () => settleNews(x, { news: x.news }, 'Still in Follow-ups'))] : [act('Accept', () => accept([x])), act('No', () => { store.setSugg(x.id, 'dismissed'); render(); })]))));
-    c.append(el('div', { className: 'acts' }, open && easy.length > 0 && act('Accept all', () => accept(easy), 'main'), act(open ? 'Close' : 'Look', () => { ui.open.sugg = !open; render(); }))); out.push(c);
+    const open = ui.open.sugg, c = el('div', { className: 'card sugg' + (open ? ' open' : '') }, el('h2', {}, `${s.length} suggestion${s.length > 1 ? 's' : ''} from Claude`));
+    if (open) c.append(...s.map(suggestionLine));
+    c.append(el('div', { className: 'acts' }, open && s.length > 1 && act('Accept all', () => accept(s), 'main'), act(open ? 'Close' : 'Look', () => { ui.open.sugg = !open; render(); }))); out.push(c);
   }
-  if (store.can.claude && !ui.asking) out.push(el('button', { className: 'fold ask', onclick: askClaude }, 'Ask Claude to look now'));
-  if (ui.asking) out.push(el('p', { className: 'small ask', role: 'status' }, 'Claude is looking at your list. This takes a minute or so.'));
+  if (store.can.claude && !ui.asking) out.push(el('button', { className: 'fold ask', title: store.looked.tidy ? `Claude last looked ${atTime(store.looked.tidy)}` : '', onclick: () => askClaude('tidy') }, 'Ask Claude to tidy up now'));
+  if (ui.asking === 'tidy') out.push(el('p', { className: 'small ask', role: 'status' }, 'Claude is looking at your list. This takes a minute or so.'));
   return out;
 }
 // Where a suggestion comes from. Only links to your own mail and calendar are made clickable.
@@ -556,11 +584,16 @@ function noteOf(s) {
   if (!s.note) return null; const url = s.note.match(/https:\/\/(?:mail|calendar)\.google\.com\/\S+/)?.[0], text = s.note.replace(/https?:\/\/\S+/g, '').trim();
   return el('small', {}, text, url && el('a', { href: url, target: '_blank', rel: 'noopener' }, url.startsWith('https://mail') ? 'Open the email' : 'Open the event'));
 }
-async function askClaude() {
-  const had = new Set(store.sugg.keys()); ui.asking = true; render();
-  const stop = (text, back) => { ui.asking = false; toast(text, back); render(); };
-  try { await store.remote.ask(); } catch (e) { return stop(e?.message && !/fetch|load/i.test(e.message) ? `That didn’t work: ${e.message}` : 'No connection. Try again later.'); }
-  for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 10000)); if (!document.hidden) store.push(0); if ([...store.sugg.values()].some(s => !had.has(s.id) && s.state === 'new')) { ui.open.sugg = true; return stop('Claude left suggestions'); } }
+async function askClaude(job) {
+  const had = new Set(store.sugg.keys()), was = store.looked[job]; ui.asking = job; render();
+  const stop = text => { ui.asking = ''; toast(text); render(); };
+  try { await store.remote.ask(job); } catch (e) { return stop(e?.message && !/fetch|load/i.test(e.message) ? `That didn’t work: ${e.message}` : 'No connection. Try again later.'); }
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 10000)); if (!document.hidden) store.push(0);
+    const fresh = [...store.sugg.values()].filter(s => !had.has(s.id) && s.state === 'new'), tidy = fresh.some(s => !s.ask && !s.news); if (!fresh.length && store.looked[job] === was) continue;
+    if (tidy) ui.open.sugg = true; if (job === 'follow') ui.open.follow = true;
+    return stop(job === 'follow' ? (fresh.length ? 'Claude checked and found something' : 'Claude checked. No news') : tidy ? 'Claude left suggestions' : 'Claude looked and has nothing to suggest');
+  }
   stop('Nothing new from Claude so far');
 }
 // Tasks whose event was deleted in the calendar. Nothing is dropped without asking.
@@ -601,7 +634,7 @@ function setUp() {
 // --- planning: every category, to choose what to do this week ---
 function planning() {
   const f = el('input', { id: 'find', type: 'search', placeholder: 'Search, including finished tasks', value: ui.find, ariaLabel: 'Search', oninput: e => { ui.find = e.target.value; body(); } }), box = el('div'), wk = C.monday(today);
-  const choose = x => row(x, { sub: x.paused && x.later ? 'paused' : '', meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : size(x) });
+  const choose = x => row(x, { sub: x.paused && x.later ? 'paused' : '', meta: x.state === 'waiting' ? checkText(x) || 'follow-up' : x.day ? (isAhead(x) ? niceDate(x.day) : dayText(x.day)) : '' });
   function body() {
     const q = ui.find.toLowerCase().trim(), top = picked(laid()); box.className = q ? 'history' : '';
     if (q) {
@@ -658,16 +691,15 @@ const show = (...kids) => { dlg.replaceChildren(...kids.flat().filter(Boolean));
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 dlg.addEventListener('cancel', () => { dlg.commit = null; }); // Escape leaves without saving; a tap outside saves, with an undo
 dlg.addEventListener('close', () => { if (dlg.commit) { const f = dlg.commit; dlg.commit = null; f(); } });
-// What the opened task has no room for: a day further away, repeats and the size. Nothing is saved before Save.
+// What the opened task has no room for: a day further away and repeats. Nothing is saved before Save.
 function edit(id) {
   const it = store.items.get(id); if (!it) return; dlg.commit = null;
   const waiting = it.state === 'waiting', had = (waiting ? it.check : it.day) || '', day = el('input', { type: 'date', value: had, id: 'e-day' });
   const was = it.repeat ? it.repeat + (it.every > 1 ? ':' + it.every : '') : '', kinds = [['', 'never'], ['daily', 'every day'], ['weekly', 'every week'], ['weekly:2', 'every 2 weeks'], ['monthly', 'every month'], ['yearly', 'every year']];
   if (!kinds.some(([v]) => v === was)) kinds.push([was, repeats(it)]);
   const rep = el('select', { id: 'e-rep' }, kinds.map(([v, t]) => el('option', { value: v, selected: v === was }, t)));
-  let sz = it.size || 30; const szl = el('span', { id: 'e-size' }, C.SIZE_LABEL[sz]), step = n => { sz = C.SIZES[Math.max(0, Math.min(C.SIZES.length - 1, C.SIZES.indexOf(sz) + n))]; szl.textContent = C.SIZE_LABEL[sz]; };
   const commit = dlg.commit = () => {
-    const [repeat, every] = rep.value.split(':'), p = { size: sz, repeat }, d = day.value;
+    const [repeat, every] = rep.value.split(':'), p = { repeat }, d = day.value;
     if (+(every || 1) !== (it.every || 1)) p.every = +(every || 1);
     // A new day for a repeat moves this one time, as it does everywhere else.
     if (series(it) && repeat === it.repeat && !('every' in p) && d && d !== had) {
@@ -678,8 +710,7 @@ function edit(id) {
     const before = store.set(id, p); if (before) toast('Saved', () => store.set(id, before)); render();
   };
   show(el('h2', {}, label(it)), it.text !== it.name && el('p', { className: 'small' }, 'You typed: ' + it.text),
-    el('div', { className: 'two' }, el('div', {}, el('label', { htmlFor: 'e-day' }, waiting ? 'Check back' : 'Day'), day), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep),
-      el('div', {}, el('label', {}, 'Size'), el('div', { className: 'step' }, el('button', { type: 'button', ariaLabel: 'Smaller', onclick: () => step(-1) }, '−'), szl, el('button', { type: 'button', ariaLabel: 'Bigger', onclick: () => step(1) }, '+')))),
+    el('div', { className: 'two' }, el('div', {}, el('label', { htmlFor: 'e-day' }, waiting ? 'Check back' : 'Day'), day), el('div', {}, el('label', { htmlFor: 'e-rep' }, 'Repeats'), rep)),
     el('div', { className: 'acts end' }, act('Cancel', () => { dlg.commit = null; dlg.close(); }), act('Save', () => dlg.close(), 'main')));
   dlg.querySelector('.main')?.focus();
 }
@@ -733,7 +764,7 @@ const themePick = () => { const now = Theme.get(), box = el('div', { className: 
 function more() {
   const st = store.error === 'wrong key' ? 'The sheet refused the code. Connect it again.' : { synced: 'Your sheet is up to date.', waiting: `Offline. ${store.dirty.size} ${store.dirty.size === 1 ? 'change' : 'changes'} will be sent later.`, local: 'Saved on this device only.' }[store.status], hidden = hiddenMeetings().length;
   show(el('h2', {}, 'Settings'), themePick(), el('p', { className: 'small' }, st),
-    el('div', { className: 'acts' }, act('Calendar', calendarSettings), hidden > 0 && act(`Hidden meetings (${hidden})`, showHidden), act('Claude', claudeSettings), act('Connect sheet', connectSheet)), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
+    el('div', { className: 'acts' }, act('Calendar', calendarSettings), hidden > 0 && act(`Hidden meetings (${hidden})`, showHidden), act('Claude', () => claudeSettings()), act('Connect sheet', connectSheet)), el('div', { className: 'acts end' }, act('Close', () => dlg.close())));
 }
 // --- calendar and Claude ---
 const copyFile = (text, file) => act(text, async e => { try { await navigator.clipboard.writeText(await (await fetch(file)).text()); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } });
@@ -769,15 +800,17 @@ async function calendarSettings() {
     if (/googleapis\.com\/auth\/|#authorization/.test(e?.message)) return updateScript('Google hasn’t given the script every calendar permission yet. If the script and settings are already the newest, only step 3 is needed.');
     box.replaceChildren(el('p', { className: 'small' }, 'No answer from Google. Check the connection and try again.')); }
 }
-function claudeSettings() {
+const JOBS = { tidy: ['Tidying up', 'claude', 'the one that tidies your list', 'The button is under “To sort”'], follow: ['Follow-ups', 'follow', 'the one that checks your follow-ups', 'The button is under Follow-ups'] };
+function claudeSettings(job = 'tidy') {
   if (!store.remote?.connectClaude) return connectSheet();
-  if (!('claude' in store.can)) return updateScript('Then you can start Claude from here.');
+  const [, can, which, where] = JOBS[job];
+  if (!(can in store.can)) return updateScript('Then you can start Claude from here.');
   const url = el('input', { id: 'k-url', autocomplete: 'off', placeholder: 'https://api.anthropic.com/…/fire' }), token = el('input', { id: 'k-token', type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…' }), msg = el('p', { className: 'small', role: 'status' }), step = (...k) => el('li', {}, ...k), b = t => el('b', {}, t);
-  show(el('h2', {}, 'Start Claude from the app'), store.can.claude && el('p', { className: 'small' }, 'Connected. Fill this in again only to use a new token.'), el('ol', { className: 'steps' },
-    step('Open your ', el('a', { href: 'https://claude.ai/code/routines', target: '_blank', rel: 'noopener' }, 'scheduled tasks'), ', open the one that tidies your list, and choose ', b('Edit'), '.'), step('Add a trigger of the kind ', b('API'), ', and generate a token.'), step('Paste both here. The token can only start this one task, and it is kept in your sheet’s script.')),
+  show(el('h2', {}, 'Start Claude from the app'), el('div', { className: 'ladder', role: 'group', ariaLabel: 'Which job' }, Object.entries(JOBS).map(([k, [name]]) => el('button', { type: 'button', className: 'act', ariaPressed: String(k === job), onclick: () => claudeSettings(k) }, name))), store.can[can] && el('p', { className: 'small' }, 'Connected. Fill this in again only to use a new token.'), el('ol', { className: 'steps' },
+    step('Open your ', el('a', { href: 'https://claude.ai/code/routines', target: '_blank', rel: 'noopener' }, 'scheduled tasks'), ', open ' + which + ', and choose ', b('Edit'), '.'), step('Add a trigger of the kind ', b('API'), ', and generate a token.'), step('Paste both here. The token can only start this one task, and it is kept in your sheet’s script.')),
     el('label', { htmlFor: 'k-url' }, 'Address'), url, el('label', { htmlFor: 'k-token' }, 'Token'), token, msg, el('div', { className: 'acts end' }, act('Close', () => dlg.close()), act('Connect', async () => {
-      msg.textContent = 'Connecting…'; try { await store.remote.connectClaude(url.value.trim(), token.value.trim()); } catch (e) { msg.textContent = /Claude/.test(e?.message) ? 'That doesn’t look like the address and token of a scheduled task.' : 'No answer from the sheet. Try again.'; return; }
-      dlg.close(); toast('Connected. The button is under “To sort”'); render(); }, 'main')));
+      msg.textContent = 'Connecting…'; try { await store.remote.connectClaude(url.value.trim(), token.value.trim(), job); } catch (e) { msg.textContent = /Claude/.test(e?.message) ? 'That doesn’t look like the address and token of a scheduled task.' : 'No answer from the sheet. Try again.'; return; }
+      dlg.close(); toast('Connected. ' + where); render(); }, 'main')));
 }
 function connectSheet() {
   const k = el('input', { type: 'password', autocomplete: 'off', id: 's-key', placeholder: 'Paste the code' }), msg = el('p', { className: 'small', role: 'status' });
@@ -875,5 +908,5 @@ setInterval(() => { if (C.iso(new Date()) !== today) { newDay(); render(); } }, 
 
 newDay(); render(); toToday();
 { const u = store.read('url'), k = store.read('key'); if (u && k) store.connect(sheetRemote(store, u, k)); if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); }
-let rolled = false; const oldChange = store.onChange; store.onChange = () => { if (store.loaded && !rolled) { rolled = true; newDay(); } calendarDeletes(); oldChange(); };
+let rolled = false; const oldChange = store.onChange; store.onChange = () => { if (store.loaded && !rolled) { rolled = true; newDay(); } calendarDeletes(); putAway(); oldChange(); };
 }

@@ -52,7 +52,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .foot{align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.foot .small{flex:1}.edit.done #name{color:var(--dim)}
 .shut{flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--dim)}.foot .bin{margin:0 auto 0 -11px}
 /* adding straight into a section */
-@media(max-width:639px){.toggle{white-space:nowrap}.toggle .n{overflow:hidden;text-overflow:ellipsis}}
+.follow .toggle{white-space:nowrap}@media(max-width:639px){.toggle{white-space:nowrap}.toggle .n{overflow:hidden;text-overflow:ellipsis}}
 .plus-here{flex:none;width:44px;height:44px;margin:-12px -11px -12px auto;align-self:center;display:grid;place-items:center}.plus-here:hover{color:inherit}h3{display:flex;align-items:center;gap:4px}.project h3{min-height:34px}.project h3 .plus-here{margin-right:-8px}
 .quick input{flex:1;border:0;outline:0;background:none;padding:9px 0;font-size:17px;border-bottom:1.5px solid var(--dim);border-radius:0}.quick input::placeholder{color:var(--dim);opacity:1}.quick .tick::before{border-style:dashed}.quick .tick:hover::before{background:none}
 .quick-go{flex:none;width:40px;height:40px;margin-left:8px;display:grid;place-items:center}
@@ -80,7 +80,12 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .follow{padding:0 20px;border-bottom:1px solid var(--line)}.follow .toggle{min-height:48px}.follow>.small{margin:0 0 12px}.follow .due .meta{color:inherit;font-weight:600}
 .now .follow{border:0;padding:0;margin-top:6px}
 .how{display:block;width:100%;margin-top:6px;border:0;border-radius:12px;padding:10px 12px;background:var(--fill);font-size:16px;line-height:1.35;resize:vertical}.how::placeholder{color:var(--dim);opacity:1}
-.ask-line .how{flex:1 1 100%}.card .pair .act{white-space:nowrap}.link{text-decoration:underline;font-size:inherit;color:var(--ink)}
+/* what Claude says about a follow-up stands under its name */
+.from-claude{padding-left:63px}.from-claude:empty{display:none}.from-claude p{margin:0;font-size:15px;line-height:1.35}.from-claude>p{font-size:14px;margin-bottom:4px}.from-claude>:last-child{margin-bottom:10px}
+.follow-up .name{padding-bottom:4px}.follow-up .row{min-height:0}.follow-up .edit{margin-bottom:10px}
+.told{background:light-dark(#fff3cc,#33301f);border-radius:10px;padding:10px 12px;margin-bottom:8px}.told small{display:block;color:var(--dim)}.told small a{color:inherit;margin-left:4px}.told .pair{flex-wrap:wrap;margin:8px 0 0}.told .act{min-height:40px;padding:0 12px;font-size:15px;background:light-dark(#fff,#454b51)}
+.foot-note{padding-bottom:4px}
+.card .pair .act{white-space:nowrap}.link{text-decoration:underline;font-size:inherit;color:var(--ink)}
 @media(hover:hover){.follow:hover .plus-here{opacity:1}}
 
 /* the week */
@@ -195,7 +200,10 @@ body:not(:has(.week)) header{padding-bottom:6px}
 .card,.now .card{border-radius:0;padding-block:2px 14px;background:var(--y);--dim:var(--yd);--fill:light-dark(#fff8,#343a41);position:relative}
 .now .card.sugg:not(.open){padding-block:0}.now .card.sugg::before{content:"";position:absolute;inset:0 var(--g) auto;height:1px;background:var(--line)}
 .card.sugg:not(.open) h2{font:400 17px/1.2 var(--font)}.card.sugg:not(.open) .act{padding-right:0;font-weight:700}.card.sugg:not(.open) .acts{margin:0 0 0 auto}
-.card .line{padding:8px 0}.card .line+.line{border-top:1px solid var(--line)}
+.card .line{padding:12px 0}.card .line>*{flex:1 1 100%;min-width:0}.answer{display:flex;align-items:center;justify-content:flex-end;gap:6px}.answer small{flex:1}.answer .act{min-height:40px}.title{font-weight:650}
+.change{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}.what{color:var(--dim)}.was{color:var(--dim);text-decoration:line-through}.change select{flex:none;max-width:200px;min-height:36px;padding:0 8px;font-weight:650}
+.takes{font-size:14px;color:var(--dim)}
+.size-pick{min-height:40px;border:0;background:var(--fill);border-radius:8px;font-size:16px}.when .size-pick{background:none;padding:0 6px 0 0}.card .line+.line{border-top:1px solid var(--line)}
 .areas~.card,main>div:not(.now)>.card{background:none;--dim:light-dark(#5d6772,#9ba4ad);--fill:light-dark(#edeae1,#2a2f35);padding-inline:0;border-bottom:1px solid var(--line)}
 .small{font-size:15px}
 /* buttons */
