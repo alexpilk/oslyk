@@ -3,7 +3,8 @@
   const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   const SIZES = [5, 15, 30, 60, 120, 240, 999];
-  const SIZE_LABEL = { 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour', 120: '2 hours', 240: 'half a day', 999: 'big' };
+  const SIZE_LABEL = { 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour', 120: '2 hours', 240: 'half a day', 999: '1 day+' };
+  const SIZE_SHORT = { 5: '5m', 15: '15m', 30: '30m', 60: '1h', 120: '2h', 240: '½ day', 999: '1 day+' };
   const TAGS = {}; // work codes, such as one letter pair and the sign shown for it; filled by configure()
   const AREAS = ['Work', 'Home', 'Errands', 'Money', 'Health', 'Music', 'Video & posts', 'Fun', 'Other'];
 
@@ -236,6 +237,6 @@
     return Object.keys(p).length ? p : null;
   }
 
-  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, followUp, same, merge, nextDue, visible, roll, patience };
+  const api = { configure, codeStart, DAYS, MONTHS, SIZES, SIZE_LABEL, SIZE_SHORT, TAGS, AREAS, iso, date, addDays, monday, learn, guessArea, parse, parseNote, followUp, same, merge, nextDue, visible, roll, patience };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

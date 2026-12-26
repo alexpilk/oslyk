@@ -8,6 +8,7 @@ const TABS = {
   Suggestions: ['id', 'item', 'state', 'kind', 'value', 'note'],
   Settings: ['name', 'value'],
   Calendar: ['key', 'event', 'was'], // which event belongs to which task, and how it looked when it was last written
+  Checks: ['item', 'at', 'found'], // when Claude last looked into each follow-up, and what came of it
 };
 
 // Run once by hand. Makes the tabs and the keys.
@@ -33,7 +34,7 @@ function doPost(e) {
     if (q.action === 'calendar') return answer(calendar_(q));
     if (q.action === 'calendars') return answer(calendars_());
     if (q.action === 'claude') return answer(claude_(q, props));
-    if (q.action === 'ask') return answer(ask_(props));
+    if (q.action === 'ask') return answer(ask_(q, props));
     return answer(withLock_(() => (q.action === 'sync' ? sync_(q) : q.action === 'suggestion' ? mark_(q) : { ok: false, error: 'unknown action' })));
   } catch (err) { return answer({ ok: false, error: String(err.message || err) }); }
 }
@@ -44,19 +45,32 @@ function read_() {
   const keep = ['id', 'name', 'text', 'state', 'area', 'project', 'size', 'must', 'later', 'day', 'time', 'repeat', 'check', 'carried', 'how', 'nocheck', 'news'], set = settings_(), today = day_(new Date());
   // Claude sees when work meetings are, and never what they are called.
   const calendar = hasCalendar_() ? meetings_(set, today, plus_(today, 15)).list.filter(e => !set['hide ' + e.key]).map(e => ({ day: e.day, time: e.time, end: e.end, name: codes_(set).indexOf(e.as) >= 0 || e.as === 'Work' ? 'busy' : e.name })) : [];
-  const tasks = tasks_().filter(t => t.state === 'open' || t.state === 'waiting').map(t => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])));
+  // `chosen` names what you set yourself, so that Claude doesn't suggest something else for it.
+  const mine = t => ['name', 'area', 'size'].filter(k => t.t && t.t[k]);
+  const tasks = tasks_().filter(t => t.state === 'open' || t.state === 'waiting').map(t => Object.assign(Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]])), mine(t).length ? { chosen: mine(t) } : {}));
   return { ok: true, today, limit: Number(set.suggestions) || 5, tasks, calendar, suggestions: rows_(tab_('Suggestions')).map(r => ({ item: r[1], state: r[2], kind: r[3], value: r[4], note: r[5] || '' })), settings: rows_(tab_('Settings')).filter(r => /^(code|area) /.test(r[0])) };
 }
 function suggest_(q) {
   // Tidying up, news from outside and questions have the same number of places each, so that one never crowds out the other. The number is 'suggestions' in Settings.
-  const s = tab_('Suggestions'), kinds = ['name', 'size', 'must', 'area', 'split', 'same', 'when', 'add', 'news', 'ask'], group = k => (k === 'ask' ? 'ask' : k === 'add' || k === 'news' ? 'mail' : 'tidy'), limit = Number(settings_().suggestions) || 5, free = {};
-  const open = rows_(s).filter(r => r[2] === 'new'), items = new Map(tasks_().map(t => [t.id, t])), asked = new Set(open.filter(r => r[3] === 'ask').map(r => r[1]));
+  const s = tab_('Suggestions'), kinds = ['name', 'size', 'must', 'area', 'same', 'when', 'add', 'news', 'ask'], group = k => (k === 'ask' ? 'ask' : k === 'add' || k === 'news' ? 'mail' : 'tidy'), limit = Number(settings_().suggestions) || 5, free = {};
+  const open = rows_(s).filter(r => r[2] === 'new' && r[3] !== 'split'), items = new Map(tasks_().map(t => [t.id, t])), asked = new Set(open.filter(r => r[3] === 'ask').map(r => r[1]));
   for (const g of ['tidy', 'mail', 'ask']) free[g] = limit - open.filter(r => group(r[3]) === g).length;
   // A follow-up you told Claude to leave alone stays alone, and so do work ones. One question for each, and none once it is explained.
   const follow = x => { const t = items.get(x.item); if (!t || t.state !== 'waiting' || t.nocheck || t.area === 'Work') return false; if (x.kind === 'news') return true; if (t.how || asked.has(t.id)) return false; asked.add(t.id); return true; };
   const good = (q.suggestions || []).filter(x => x && kinds.indexOf(x.kind) >= 0 && x.value && (x.kind === 'add' || x.item) && free[group(x.kind)] > 0 && (['ask', 'news'].indexOf(x.kind) < 0 || follow(x)) && free[group(x.kind)]-- > 0);
   if (good.length) { const r = s.getRange(s.getLastRow() + 1, 1, good.length, 6); r.setNumberFormat('@'); r.setValues(safe_(good.map(x => [Utilities.getUuid(), String(x.item || ''), 'new', x.kind, String(x.value).slice(0, 500), String(x.note || '').slice(0, 300)]))); }
-  return { ok: true, added: good.length };
+  const checked = checked_(q.checks, items); if (q.job === 'tidy' || q.job === 'follow') PropertiesService.getScriptProperties().setProperty('LOOKED_' + q.job, new Date().toISOString());
+  return { ok: true, added: good.length, checked };
+}
+// What Claude found, or didn't, for each follow-up it looked into. Only the last look is kept.
+function checked_(list, items) {
+  const s = tab_('Checks') || SpreadsheetApp.getActive().insertSheet('Checks'), at = new Date().toISOString(), had = rows_(s).length, waits = id => (items.get(id) || {}).state === 'waiting';
+  if (!s.getLastRow()) s.getRange(1, 1, 1, 3).setValues([TABS.Checks]);
+  const by = new Map(rows_(s).filter(r => waits(r[0])).map(r => [r[0], r])), good = (list || []).filter(x => x && x.found && waits(x.item) && !items.get(x.item).nocheck && items.get(x.item).area !== 'Work');
+  good.forEach(x => by.set(x.item, [x.item, at, String(x.found).slice(0, 200)]));
+  const out = [...by.values()]; while (out.length < had) out.push(['', '', '']);
+  if (out.length) { const r = s.getRange(2, 1, out.length, 3); r.setNumberFormat('@'); r.setValues(safe_(out)); }
+  return good.length;
 }
 
 const rows_ = s => (s.getLastRow() < 2 ? [] : s.getRange(2, 1, s.getLastRow() - 1, s.getLastColumn()).getDisplayValues());
@@ -123,15 +137,16 @@ function sync_(q) {
   });
   if (fresh.length) { const r = s.getRange(s.getLastRow() + 1, 1, fresh.length, fresh[0].length); r.setNumberFormat('@'); r.setValues(safe_(fresh)); }
   const config = config_(q.config); (q.settings || []).forEach(x => /^(calendar|hide) \S|^morning$/.test(x[0]) && set_(String(x[0]).slice(0, 300), String(x[1] || '').slice(0, 200)));
-  return { ok: true, can: { ask: true, calendar: hasCalendar_(), claude: !!PropertiesService.getScriptProperties().getProperty('CLAUDE_TOKEN') }, cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
+  const props = PropertiesService.getScriptProperties(), checks = tab_('Checks');
+  return { ok: true, can: { ask: true, checks: true, calendar: hasCalendar_(), claude: !!props.getProperty('CLAUDE_TOKEN'), follow: !!props.getProperty('FOLLOW_TOKEN') }, looked: { tidy: props.getProperty('LOOKED_tidy') || '', follow: props.getProperty('LOOKED_follow') || '' }, checks: checks ? rows_(checks).filter(r => r[0]).map(r => ({ item: r[0], at: r[1], found: r[2] })) : [], cursor: n, items: rows.filter(r => r[J] && Number(r[N]) > (q.since || 0)).map(r => JSON.parse(r[J])), suggestions: suggestions_(), config: (q.settings || []).length ? config_() : config };
 }
 
-// Claude writes one plain row per suggestion: kind is name, size, must, area, split (one step per line), same (id of the task to keep),
+// Claude writes one plain row per suggestion: kind is name, size, must, area, same (id of the task to keep),
 // when (a day and time for a task), add (a new task), news (what came in on a follow-up) or ask (a question about a follow-up). The note says where it comes from.
 function suggestions_() {
   return rows_(tab_('Suggestions')).filter(r => r[0]).map(r => {
     const [id, item, state, kind, value, note] = r.map(String), o = { id, item, state: state || 'new' }; if (note) o.note = note;
-    if (kind === 'split' || kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value; else if (kind === 'news') o.news = value; else if (kind === 'ask') o.ask = value;
+    if (kind === 'add') o.add = value.split('\n').map(x => x.trim()).filter(Boolean); else if (kind === 'same') o.dup = value; else if (kind === 'news') o.news = value; else if (kind === 'ask') o.ask = value;
     else if (kind === 'when') { const m = value.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/); if (!m) return null; o.set = { day: m[1], time: m[2] }; }
     else if (kind === 'size') o.set = { size: Number(value) }; else if (kind === 'must') o.set = { must: value === 'yes' }; else if (kind === 'name' || kind === 'area') o.set = { [kind]: value }; else return null;
     return o;
@@ -144,19 +159,20 @@ function mark_(q) {
 }
 
 // --- starting Claude from the app ---
-// The token can only start this one scheduled task. It stays in the script and is never sent back to a device.
+// There are two scheduled tasks, one that tidies the list and one that checks follow-ups and mail, each with a token that can only start that one. It stays in the script and is never sent back to a device.
 function claude_(q, props) {
   if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_\w+\/fire$/.test(q.url || '') || !/^sk-ant-\S{20,}$/.test(q.token || '')) return { ok: false, error: 'not a Claude address and token' };
-  props.setProperty('CLAUDE_URL', q.url); props.setProperty('CLAUDE_TOKEN', q.token); return { ok: true };
+  const p = job_(q); props.setProperty(p + '_URL', q.url); props.setProperty(p + '_TOKEN', q.token); return { ok: true };
 }
-function ask_(props) {
-  const url = props.getProperty('CLAUDE_URL'), token = props.getProperty('CLAUDE_TOKEN'), last = Number(props.getProperty('CLAUDE_LAST')) || 0;
+const job_ = q => (q.job === 'follow' ? 'FOLLOW' : 'CLAUDE');
+function ask_(q, props) {
+  const p = job_(q), url = props.getProperty(p + '_URL'), token = props.getProperty(p + '_TOKEN'), last = Number(props.getProperty(p + '_LAST')) || 0;
   if (!url || !token) return { ok: false, error: 'Claude is not connected' };
   if (Date.now() - last < 120000) return { ok: true, already: true };
-  props.setProperty('CLAUDE_LAST', String(Date.now()));
+  props.setProperty(p + '_LAST', String(Date.now()));
   const r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + token, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ text: 'Started from the app.' }), muteHttpExceptions: true }), c = r.getResponseCode();
   if (c === 200) return { ok: true };
-  props.setProperty('CLAUDE_LAST', '0');
+  props.setProperty(p + '_LAST', '0');
   return { ok: false, error: c === 401 ? 'Claude refused the token' : c === 429 ? 'too many runs this hour' : 'Claude answered ' + c };
 }
 
