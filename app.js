@@ -607,10 +607,15 @@ function stuck() {
 }
 
 // --- first run ---
+// Calendars are chosen, but the script no longer reaches them: what stands in the week is an old copy.
+const calendarLost = () => store.loaded && !store.can.calendar && store.config.some(r => /^calendar /.test(r[0]) && r[1] && r[1] !== 'off');
+const LOST = 'The script in your sheet has lost its calendar, most likely because step 2 was missing when it was last deployed. Until it is back, nothing new from your calendar arrives here.';
 const connected = () => !!(store.read('url') && store.read('key'));
 function start() {
   if (!connected()) return [el('div', { className: 'card' }, el('h2', {}, 'Connect your sheet'), el('p', { className: 'small', style: 'margin:0' }, 'Your tasks are kept in one Google Sheet of yours. Until then, everything stays on this device only.'), el('div', { className: 'acts' }, act('I have a code', connectSheet, 'main'), act('Set up a new sheet', setUp)))];
   if (!store.items.size) return [el('div', { className: 'card' }, el('h2', {}, store.loaded ? 'Your sheet is connected and empty' : store.status === 'waiting' ? 'The sheet didn’t answer' : 'Getting your tasks…'), store.status === 'waiting' && el('p', { className: 'small', style: 'margin:0' }, store.error || 'Trying again.'), el('div', { className: 'acts' }, !store.loaded && act('Connect again', connectSheet)))];
+  if (calendarLost()) return [el('div', { className: 'card' }, el('h2', {}, 'Your calendar has stopped'), el('p', { className: 'small', style: 'margin:0' }, 'New and deleted events don’t arrive, and there are no reminders. The script in your sheet needs its calendar settings again.'), el('div', { className: 'acts' }, act('Fix it', () => updateScript(LOST), 'main')))];
+  if (store.calendarFails >= 3) return [el('div', { className: 'card' }, el('h2', {}, 'Your calendar doesn’t answer'), el('p', { className: 'small', style: 'margin:0' }, 'What you see from it may be out of date. The app keeps trying.'), el('div', { className: 'acts' }, act('See why', calendarSettings)))];
   if (store.can.calendar && !store.config.some(r => /^calendar /.test(r[0]))) return [el('div', { className: 'card' }, el('h2', {}, 'Show your meetings here'), el('p', { className: 'small', style: 'margin:0' }, 'Pick which calendars belong in your week.'), el('div', { className: 'acts' }, act('Choose calendars', calendarSettings, 'main')))];
   return [];
 }
@@ -766,15 +771,17 @@ const copyFile = (text, file) => act(text, async e => { try { await navigator.cl
 // `code` is true when only the script itself is new, and Google's permissions stay as they are.
 function updateScript(why, code) {
   const step = (...k) => el('li', {}, ...k), b = t => el('b', {}, t);
-  show(el('h2', {}, 'Update the script in your sheet'), el('p', { className: 'small' }, why + ' Do this once, on a computer. Your tasks stay as they are.'), el('ol', { className: 'steps' },
+  show(el('h2', {}, 'Update the script in your sheet'), el('p', { className: 'small' }, why + ' Do this on a computer. Your tasks and choices stay as they are.'), el('ol', { className: 'steps' },
     step('In your sheet, choose ', b('Extensions'), ', then ', b('Apps Script'), '. Replace everything in ', b('Code.gs'), ' with the new script.', el('div', { className: 'acts' }, copyFile('Copy the script', 'Code.gs.txt'))),
-    !code && step('Open ', b('Project Settings'), ' (the gear) and tick ', b('Show "appsscript.json"'), '. Back in the editor, open that file, replace everything in it and save.', el('div', { className: 'acts' }, copyFile('Copy the settings', 'appsscript.json.txt'))),
+    !code && step('Open ', b('Project Settings'), ' (the gear) and tick ', b('Show "appsscript.json"'), '. Back in the editor, open that file, replace everything in it and save. ', b('Calendar'), ' then stands under ', b('Services'), ' on the left.', el('div', { className: 'acts' }, copyFile('Copy the settings', 'appsscript.json.txt'))),
+    code && step('Check that ', b('Calendar'), ' stands under ', b('Services'), ' on the left. If not, open ', b('appsscript.json'), ', replace everything in it and save, or your meetings stop.', el('div', { className: 'acts' }, copyFile('Copy the settings', 'appsscript.json.txt'))),
     !code && step('Pick ', b('setup'), ' and press ', b('Run'), '. Google asks to see your calendars and their events, and to manage only calendars this script makes. Tick every box there, because Google leaves them empty.'),
     step('Choose ', b('Deploy'), ', ', b('Manage deployments'), ', the pencil, version ', b('New version'), ', then ', b('Deploy'), '. The address and your code stay the same.')),
     el('div', { className: 'acts end' }, act('Close', () => dlg.close(), 'main')));
 }
 async function calendarSettings() {
   if (!store.remote?.calendars) return connectSheet();
+  if (calendarLost()) return updateScript(LOST);
   if (!store.can.calendar) return updateScript('Then the app can show your meetings and remind you on your phone.');
   const box = el('div', {}, el('p', { className: 'small' }, 'Asking Google…')), at = store.setting('morning') || '08:00', on = el('input', { type: 'checkbox', id: 'c-on', checked: at !== 'off' }), time = el('input', { type: 'time', id: 'c-time', value: at === 'off' ? '08:00' : at });
   let picks = []; const save = act('Save', () => {
