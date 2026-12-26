@@ -5,7 +5,7 @@ const el = (tag, props = {}, ...kids) => {
   for (const k in props) k in n && k !== 'list' ? (n[k] = props[k]) : n.setAttribute(k, props[k]);
   n.append(...kids.flat().filter(k => k != null && k !== false)); return n;
 };
-const ui = { screen: 'week', hide: false, open: {}, find: '', edit: null };
+const ui = { screen: 'week', hide: false, open: {}, asking: {}, find: '', edit: null };
 let today = C.iso(new Date()), model = new Map();
 const store = new Store(() => { if (!ui.quick || document.activeElement !== ui.quick.input) render(); });
 try { ui.hide = localStorage.getItem('tasks.hide') === '1'; } catch {}
@@ -444,10 +444,10 @@ function followUps(wide) {
     quickRow('follow'), open && foldList('follows', l, 8, followRow), open && !l.length && el('p', { className: 'small' }, 'Things you wait for, such as a refund. Claude looks for news in your email.'), open && l.length > 0 && followFoot());
 }
 function followFoot() {
-  if (ui.asking === 'follow') return el('p', { className: 'small foot-note', role: 'status' }, 'Claude is checking your email. This takes a minute or so.');
+  if (ui.asking.follow) return el('p', { className: 'small foot-note', role: 'status' }, 'Claude is checking your email. This takes a minute or so.');
   if (store.loaded && !store.can.checks) return el('p', { className: 'small foot-note' }, 'The app can’t show what Claude checked yet. ', el('button', { className: 'link', type: 'button', onclick: () => updateScript('Then every follow-up shows when Claude last checked it and what it found.') }, 'Update the script'));
   // The button is there from the start. Until the job is connected it leads to the place where that is done.
-  return [store.looked.follow && el('p', { className: 'small foot-note' }, `Claude last checked ${atTime(store.looked.follow)}`), store.loaded && !ui.asking && el('button', { className: 'fold ask', type: 'button', onclick: () => (store.can.follow ? askClaude('follow') : claudeSettings('follow')) }, 'Ask Claude to check now')];
+  return [store.looked.follow && el('p', { className: 'small foot-note' }, `Claude last checked ${atTime(store.looked.follow)}`), store.loaded && el('button', { className: 'fold ask', type: 'button', onclick: () => (store.can.follow ? askClaude('follow') : claudeSettings('follow')) }, 'Ask Claude to check now')];
 }
 // The part of an opened follow-up that is about Claude.
 function howPart(it, now) {
@@ -576,8 +576,8 @@ function suggestions() {
     if (open) c.append(...s.map(suggestionLine));
     c.append(el('div', { className: 'acts' }, open && s.length > 1 && act('Accept all', () => accept(s), 'main'), act(open ? 'Close' : 'Look', () => { ui.open.sugg = !open; render(); }))); out.push(c);
   }
-  if (store.can.claude && !ui.asking) out.push(el('button', { className: 'fold ask', title: store.looked.tidy ? `Claude last looked ${atTime(store.looked.tidy)}` : '', onclick: () => askClaude('tidy') }, 'Ask Claude to tidy up now'));
-  if (ui.asking === 'tidy') out.push(el('p', { className: 'small ask', role: 'status' }, 'Claude is looking at your list. This takes a minute or so.'));
+  if (store.can.claude && !ui.asking.tidy) out.push(el('button', { className: 'fold ask', title: store.looked.tidy ? `Claude last looked ${atTime(store.looked.tidy)}` : '', onclick: () => askClaude('tidy') }, 'Ask Claude to tidy up now'));
+  if (ui.asking.tidy) out.push(el('p', { className: 'small ask', role: 'status' }, 'Claude is looking at your list. This takes a minute or so.'));
   return out;
 }
 // Where a suggestion comes from. Only links to your own mail and calendar are made clickable.
@@ -586,14 +586,15 @@ function noteOf(s) {
   return el('small', {}, text, url && el('a', { href: url, target: '_blank', rel: 'noopener' }, url.startsWith('https://mail') ? 'Open the email' : 'Open the event'));
 }
 async function askClaude(job) {
-  const had = new Set(store.sugg.keys()), was = store.looked[job]; ui.asking = job; render();
-  const stop = text => { ui.asking = ''; toast(text); render(); };
+  const had = new Set(store.sugg.keys()), was = store.looked[job]; ui.asking[job] = true; render();
+  const stop = text => { ui.asking[job] = false; toast(text); render(); };
   try { await store.remote.ask(job); } catch (e) { return stop(e?.message && !/fetch|load/i.test(e.message) ? `That didn’t work: ${e.message}` : 'No connection. Try again later.'); }
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 10000)); if (!document.hidden) store.push(0);
-    const fresh = [...store.sugg.values()].filter(s => !had.has(s.id) && s.state === 'new'), tidy = fresh.some(s => !s.ask && !s.news); if (!fresh.length && store.looked[job] === was) continue;
-    if (tidy) ui.open.sugg = true; if (job === 'follow') ui.open.follow = true;
-    return stop(job === 'follow' ? (fresh.length ? 'Claude checked and found something' : 'Claude checked. No news') : tidy ? 'Claude left suggestions' : 'Claude looked and has nothing to suggest');
+    const fresh = [...store.sugg.values()].filter(s => !had.has(s.id) && s.state === 'new' && (job === 'follow') === !!(s.ask || s.news || s.add && !s.item)), sorts = fresh.some(s => !s.ask && !s.news); // both jobs can run at once, so each waits for its own answer
+    if (!fresh.length && store.looked[job] === was) continue;
+    if (sorts) ui.open.sugg = true; if (job === 'follow') ui.open.follow = true;
+    return stop(job === 'follow' ? (fresh.length ? 'Claude checked and found something' : 'Claude checked. No news') : sorts ? 'Claude left suggestions' : 'Claude looked and has nothing to suggest');
   }
   stop('Nothing new from Claude so far');
 }
