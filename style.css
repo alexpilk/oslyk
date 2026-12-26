@@ -84,7 +84,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .from-claude{padding-left:63px}.from-claude:empty{display:none}.from-claude p{margin:0;font-size:15px;line-height:1.35}.from-claude>p{font-size:14px;margin-bottom:4px}.from-claude>:last-child{margin-bottom:10px}
 .follow-up .name{padding-bottom:4px}.follow-up .row{min-height:0}.follow-up .edit{margin-bottom:10px}
 .told{background:light-dark(#fff3cc,#33301f);border-radius:10px;padding:10px 12px;margin-bottom:8px}.told small{display:block;color:var(--dim)}.told small a{color:inherit;margin-left:4px}.told .pair{flex-wrap:wrap;margin:8px 0 0}.told .act{min-height:40px;padding:0 12px;font-size:15px;background:light-dark(#fff,#454b51)}
-.foot-note{padding-bottom:4px}
+.foot-note{padding-bottom:4px}.follow .ask{margin:0 0 10px;text-align:left}
 .card .pair .act{white-space:nowrap}.link{text-decoration:underline;font-size:inherit;color:var(--ink)}
 @media(hover:hover){.follow:hover .plus-here{opacity:1}}
 
@@ -114,7 +114,7 @@ main{padding:14px 20px 140px}main:has(.week){padding:0 0 140px}
 .ladder{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin-top:8px}.ladder .act{padding:0 4px;white-space:nowrap}dialog .ladder{margin-top:16px}
 .meta+.rank{margin-left:4px}.rank+.rank{margin-left:-2px}
 h3{margin:0;color:var(--dim)}
-.project{margin-top:6px}.project .n{font-weight:350}.ask{display:block;margin:4px 0 0;min-height:44px}p.ask{min-height:0;padding:10px 0}.first .row.must:not(.edit,.swipe){box-shadow:-4px 0 0 var(--must),4px 0 0 var(--must)}
+.project{margin-top:6px}.project .n{font-weight:350}.ask{display:block;margin:4px 0 0;min-height:44px}p.ask{min-height:0;padding-block:10px}.first .row.must:not(.edit,.swipe){box-shadow:-4px 0 0 var(--must),4px 0 0 var(--must)}
 .buried{border-top:1px solid light-dark(oklch(88% calc(.04*var(--k)) var(--h)),oklch(38% calc(.04*var(--k)) var(--h)));margin-top:6px;padding-top:8px}.buried .row:not(.edit,:hover,:focus-within){opacity:.5}.buried .row{min-height:38px}
 
 /* done */
