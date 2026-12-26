@@ -446,7 +446,8 @@ function followUps(wide) {
 function followFoot() {
   if (ui.asking === 'follow') return el('p', { className: 'small foot-note', role: 'status' }, 'Claude is checking your email. This takes a minute or so.');
   if (store.loaded && !store.can.checks) return el('p', { className: 'small foot-note' }, 'The app can’t show what Claude checked yet. ', el('button', { className: 'link', type: 'button', onclick: () => updateScript('Then every follow-up shows when Claude last checked it and what it found.') }, 'Update the script'));
-  return el('p', { className: 'small foot-note' }, store.looked.follow && `Claude last checked ${atTime(store.looked.follow)}. `, store.can.follow && el('button', { className: 'link', type: 'button', onclick: () => askClaude('follow') }, 'Check now'));
+  // The button is there from the start. Until the job is connected it leads to the place where that is done.
+  return [store.looked.follow && el('p', { className: 'small foot-note' }, `Claude last checked ${atTime(store.looked.follow)}`), store.loaded && !ui.asking && el('button', { className: 'fold ask', type: 'button', onclick: () => (store.can.follow ? askClaude('follow') : claudeSettings('follow')) }, 'Ask Claude to check now')];
 }
 // The part of an opened follow-up that is about Claude.
 function howPart(it, now) {
